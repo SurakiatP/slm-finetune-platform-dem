@@ -127,7 +127,7 @@ def _pick(marker: str, what: str) -> str:
 
 
 _STORAGE_SERVER = _pick("proxy_pass http://minio:9000", "the storage vhost")
-_APP_SERVER = _pick("proxy_pass http://api:8000", "the app vhost")
+_APP_SERVER = _pick("proxy_pass http://api_upstream", "the app vhost")
 _CATCHALL_SERVER = _pick(
     "default_server",
     "the catch-all that rejects unknown Hosts; without it nginx promotes the "
@@ -200,6 +200,20 @@ def test_storage_disables_response_buffering_to_disk() -> None:
 
 def test_storage_server_proxies_nothing_to_api() -> None:
     assert "api:8000" not in _STORAGE_SERVER
+    assert "api_upstream" not in _STORAGE_SERVER
+
+
+def test_api_upstream_re_resolves_so_a_recreated_api_needs_no_reload() -> None:
+    """A static `proxy_pass http://api:8000` pins the IP nginx saw at start;
+    recreating `api` then 502s every request until `nginx -s reload`
+    (gx10, 2026-12-02). The upstream must re-resolve via Docker DNS."""
+    m = re.search(r"upstream\s+api_upstream\s*\{([^}]*)\}", _CONF_CODE)
+    assert m, "no `upstream api_upstream` block"
+    body = m.group(1)
+    assert re.search(r"server\s+api:8000\s+resolve\s*;", body), body
+    assert re.search(r"\bzone\s+\S+", body), "`resolve` requires a shared-memory zone"
+    assert re.search(r"^resolver\s+127\.0\.0\.11\b", _CONF_CODE, re.M), "no Docker DNS resolver"
+    assert "proxy_pass http://api:8000" not in _CONF_CODE
 
 
 def test_app_server_proxies_nothing_to_minio() -> None:
@@ -255,7 +269,7 @@ def _app_proxy_locations() -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for m in re.finditer(r"(?m)^\s*location\s+([^\{]+?)\s*\{", _APP_SERVER):
         block = _block_from(_APP_SERVER, m.end() - 1)
-        if "proxy_pass http://api:8000" in block:
+        if "proxy_pass http://api_upstream" in block:
             found.append((m.group(1).strip(), block))
     assert found, "no location in the app server proxies to api:8000"
     return found
@@ -416,7 +430,7 @@ def test_datasets_collection_has_exact_match_location() -> None:
     # fresh look rather than a silent pass.
     _location_block(_APP_SERVER, "/api/v1/datasets/")
     block = _location_block(_APP_SERVER, "= /api/v1/datasets")
-    assert re.search(r"proxy_pass\s+http://api:8000;", block), (
+    assert re.search(r"proxy_pass\s+http://api_upstream;", block), (
         "the exact-match /api/v1/datasets location must proxy to the API"
     )
 
@@ -635,7 +649,7 @@ def test_the_api_docs_and_ready_are_not_proxied(path: str) -> None:
     internet.
 
     This existed only as a comment in the conf. A comment does not fail CI
-    when someone adds `location /docs { proxy_pass http://api:8000; }`,
+    when someone adds `location /docs { proxy_pass http://api_upstream; }`,
     which is a one-line change that looks helpful.
     """
     for selector, block in _app_proxy_locations():
