@@ -1,6 +1,6 @@
 # gx10 cutover: run the frontend from this repo's `frontend/`
 
-Branch `release/gx10-monorepo` (= PR #22 + this runbook + the gx10 compose
+Branch `release/gx10-monorepo` (PR #23 = the frontend merge + this runbook + the gx10 compose
 overlay). Goal: one checkout, `~/slm-finetune-platform-dem`, runs the whole
 system. Nothing about ports, volumes, networks, URLs or users changes.
 
@@ -46,7 +46,7 @@ docker inspect slm-frontend --format '{{.Config.Image}}'   # note it for rollbac
 
 # 1. Get the branch. Backend containers are not restarted by this.
 git fetch origin
-git checkout release/gx10-monorepo   # later: dev, once PR #22 merges
+git checkout release/gx10-monorepo   # after PR #23 merges: git checkout dev
 git log --oneline -1
 
 # 2. Build the frontend image from the repo (ARM64 native on gx10).
@@ -66,8 +66,8 @@ FRONTEND_IMAGE=slm-frontend:mono-$SHA docker compose \
 ```
 
 `FRONTEND_IMAGE=` on the command line overrides the value in the env file
-(shell env wins over `--env-file`). Optionally update `FRONTEND_IMAGE` in
-`~/.tunelab-main-auth.env` afterwards so the next `up` doesn't revert it.
+(shell env wins over `--env-file`). That override lasts for this one
+command only — step 4 below makes it permanent.
 
 ## Verify
 
@@ -84,6 +84,20 @@ training's live log (WebSocket), call `/inference` with an `sk-slm-` key.
 ngrok needs no change: it targets the `slm-frontend` alias, which the new
 container keeps.
 
+## 4. Pin the new image in the env file (REQUIRED, once Verify passes)
+
+Skipping this is a silent revert: the next plain `docker compose up` (by
+anyone, for any reason) reads `FRONTEND_IMAGE` from the env file and puts
+the old `uat1-5447090` image back.
+
+```bash
+cd ~/slm-finetune-platform-dem
+SHA=$(git rev-parse --short HEAD)
+cp ~/.tunelab-main-auth.env ~/.tunelab-main-auth.env.bak-pre-mono
+sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=slm-frontend:mono-$SHA|" ~/.tunelab-main-auth.env
+grep '^FRONTEND_IMAGE=' ~/.tunelab-main-auth.env   # only this line; the file holds secrets
+```
+
 ## Rollback (≈10 s)
 
 ```bash
@@ -92,6 +106,9 @@ FRONTEND_IMAGE=slm-frontend:uat1-5447090 docker compose \
   --env-file ~/.tunelab-main-auth.env \
   -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
   up -d --no-deps frontend
+# if step 4 already ran, restore the env file too
+[ -f ~/.tunelab-main-auth.env.bak-pre-mono ] && \
+  cp ~/.tunelab-main-auth.env.bak-pre-mono ~/.tunelab-main-auth.env
 cd ~/slm-finetune-platform-dem && git checkout dev
 ```
 
