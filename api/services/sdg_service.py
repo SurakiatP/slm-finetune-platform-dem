@@ -105,6 +105,11 @@ async def submit_sdg_job(
             "requested_samples": request.num_samples,
             "submitted_at": datetime.now(timezone.utc).isoformat(),
             **(
+                {"labels": list(request.classification_config.labels)}
+                if getattr(request, "classification_config", None)
+                else {}
+            ),
+            **(
                 {"seed_dataset_id": str(request.seed_dataset_id)}
                 if isinstance(request, SDGRequestWithSeed)
                 else {}

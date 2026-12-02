@@ -463,12 +463,14 @@ class SyntheticDataGenerator:
                 if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                     raise SDGAbortedError(
                         f"SDG aborted after {consecutive_failures} consecutive "
-                        f"generator failures; last error: {exc}"
+                        f"generator failures; last error: {exc}; "
+                        f"progress: {_quota_progress(collected_per_key, quota, len(accepted), target)}"
                     ) from exc
                 emit("generating", current_loop=loop_idx)
                 continue
             api_calls += len(gen_prompts)
 
+            gen_errors = sum(isinstance(r, Exception) for r in gen_results)
             candidates: list[dict[str, Any]] = []
             for raw, b in zip(gen_results, batch_inputs):
                 if isinstance(raw, Exception):
@@ -522,11 +524,17 @@ class SyntheticDataGenerator:
                 usage.check_budget()
 
             if not candidates:
+                log.info(
+                    "SDG loop %d: prompts=%d gen_errors=%d candidates=0 progress=%s",
+                    loop_idx, len(gen_prompts), gen_errors,
+                    _quota_progress(collected_per_key, quota, len(accepted), target),
+                )
                 consecutive_failures += 1
                 if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                     raise SDGAbortedError(
                         f"SDG aborted after {consecutive_failures} consecutive "
-                        f"empty-candidate loops"
+                        f"empty-candidate loops; "
+                        f"progress: {_quota_progress(collected_per_key, quota, len(accepted), target)}"
                     )
                 emit(
                     "generating",
@@ -601,13 +609,26 @@ class SyntheticDataGenerator:
                 over_gen_mult, added=added, batch_size=len(batch_inputs)
             )
 
+            # Per-stage funnel: the only record of where rows are lost once the
+            # WebSocket frames are gone (a 2026-11-26 abort was undiagnosable).
+            log.info(
+                "SDG loop %d: prompts=%d gen_errors=%d candidates=%d valid=%d "
+                "after_minhash=%d after_semantic=%d judge_kept=%d judge_low=%d "
+                "judge_parse_fail=%d added=%d progress=%s",
+                loop_idx, len(gen_prompts), gen_errors, len(candidates),
+                len(valid_rows), len(outcome.unique), len(sem_rows),
+                len(judge_keep), j_low, j_parse, added,
+                _quota_progress(collected_per_key, quota, len(accepted), target),
+            )
+
             # 8. Failure counter
             if added == 0:
                 consecutive_failures += 1
                 if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                     raise SDGAbortedError(
                         f"SDG aborted after {consecutive_failures} consecutive "
-                        f"zero-yield loops"
+                        f"zero-yield loops; "
+                        f"progress: {_quota_progress(collected_per_key, quota, len(accepted), target)}"
                     )
             else:
                 consecutive_failures = 0
@@ -1093,6 +1114,19 @@ def _group_tool_examples(rows: list[dict[str, Any]]) -> dict[str, list[dict[str,
 def _seed_text_field(task_type: TaskType) -> str:
     """The row field used as MinHash input for dedup."""
     return "text" if task_type is TaskType.CLASSIFICATION else "question"
+
+
+def _quota_progress(
+    collected_per_key: dict[str, int],
+    quota: dict[str, int],
+    accepted: int,
+    target: int,
+) -> str:
+    """``"12/200 [billing=5/45 general=0/45]"`` — which bucket is starving."""
+    buckets = " ".join(
+        f"{k}={collected_per_key.get(k, 0)}/{q}" for k, q in quota.items()
+    )
+    return f"{accepted}/{target}" + (f" [{buckets}]" if buckets else "")
 
 
 def _apply_collection_quota(
