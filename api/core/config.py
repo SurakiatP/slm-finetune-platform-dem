@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     # before production rules apply.
     environment: Literal["dev", "staging", "production"] = "dev"
     log_level: str = Field(default="INFO")
+    # Directory for daily JSON log files (api/core/logging_config.py
+    # DailyFileHandler). Unset = stdout only.
+    log_dir: str | None = None
     api_port: int = Field(default=8000, ge=1, le=65535)
     # NoDecode disables pydantic-settings' default JSON decoding so the
     # field_validator below can handle plain comma-separated env values.

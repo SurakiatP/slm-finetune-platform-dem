@@ -22,6 +22,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 
 from api.core.request_context import snapshot
 
@@ -83,13 +84,52 @@ class RequestContextFilter(logging.Filter):
         return True
 
 
-def configure_logging(level: str) -> None:
+class DailyFileHandler(logging.FileHandler):
+    """Appends to `<log_dir>/YYYY-MM-DD.log` (UTC), switching file at midnight.
+
+    Never renames a file, unlike `TimedRotatingFileHandler`, so several
+    processes (uvicorn, Celery prefork children) can append to the same
+    day's file safely. Deleting old days is the `log-janitor` service's
+    job (docker-compose.yml), not this handler's.
+    """
+
+    def __init__(self, log_dir: str) -> None:
+        os.makedirs(log_dir, exist_ok=True)
+        self._log_dir = log_dir
+        self._day = self._today()
+        super().__init__(self._path(self._day), encoding="utf-8", delay=True)
+
+    @staticmethod
+    def _today() -> str:
+        return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+    def _path(self, day: str) -> str:
+        return os.path.join(self._log_dir, f"{day}.log")
+
+    def emit(self, record: logging.LogRecord) -> None:
+        day = self._today()
+        if day != self._day:
+            self.acquire()
+            try:
+                if day != self._day:
+                    self.close()
+                    self._day = day
+                    self.baseFilename = os.path.abspath(self._path(day))
+            finally:
+                self.release()
+        super().emit(record)
+
+
+def configure_logging(level: str, log_dir: str | None = None) -> None:
     """Install the JSON handler on the root logger (idempotent).
 
     Safe to call more than once (e.g. once from `api/main.py` startup and
     once from a Celery `setup_logging` hook in the same process during
     tests): a second call removes the handler installed by the first
     before adding a new one, so handlers never stack.
+
+    `log_dir` (env `LOG_DIR`) also writes the same JSON lines to a daily
+    file there; unset keeps stdout only.
     """
 
     root = logging.getLogger()
@@ -98,12 +138,14 @@ def configure_logging(level: str) -> None:
         if getattr(existing, _HANDLER_MARKER, False):
             root.removeHandler(existing)
 
-    handler = logging.StreamHandler()
-    setattr(handler, _HANDLER_MARKER, True)
-    handler.setFormatter(JsonFormatter())
-    handler.addFilter(RequestContextFilter())
-
-    root.addHandler(handler)
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if log_dir:
+        handlers.append(DailyFileHandler(log_dir))
+    for handler in handlers:
+        setattr(handler, _HANDLER_MARKER, True)
+        handler.setFormatter(JsonFormatter())
+        handler.addFilter(RequestContextFilter())
+        root.addHandler(handler)
     root.setLevel(level)
 
     for logger_name in ("uvicorn.access", "uvicorn.error", "celery"):

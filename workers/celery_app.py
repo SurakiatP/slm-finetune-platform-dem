@@ -111,7 +111,7 @@ def _configure_celery_logging(*_args: object, **_kwargs: object) -> None:
     log line for the same job comparable at all — same shape, same fields,
     same `request_id`.
     """
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, settings.log_dir)
 
     # The worker boots from the same `Settings`, so it is subject to the same
     # production credential checks — and it is the process that actually calls
