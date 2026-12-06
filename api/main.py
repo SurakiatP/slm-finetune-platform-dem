@@ -44,7 +44,7 @@ from api.routers import (
 
 settings = get_settings()
 
-configure_logging(settings.log_level)
+configure_logging(settings.log_level, settings.log_dir)
 log = logging.getLogger("api")
 
 

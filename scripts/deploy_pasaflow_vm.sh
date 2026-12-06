@@ -569,8 +569,8 @@ say "Waiting for stack to be healthy (up to 3 min)..."
 for i in $(seq 1 36); do
   STATE=$(docker compose --profile tunnel ps --format json 2>/dev/null || true)
   UP=$(echo "$STATE" | grep -c '"State":"running"' || true)
-  if [[ "$UP" -ge 11 ]]; then
-    ok "$UP/11 containers running"
+  if [[ "$UP" -ge 12 ]]; then
+    ok "$UP/12 containers running"
     break
   fi
   sleep 5
