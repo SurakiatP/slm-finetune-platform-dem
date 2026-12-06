@@ -60,3 +60,11 @@ def test_compose_writes_logs_to_shared_volume_and_janitor_deletes_after_30_days(
     script = janitor["command"][-1]
     assert "-mtime +30 -delete" in script and "crond -f" in script
     assert "slm-logs" in compose["volumes"]
+
+
+def test_every_compose_service_caps_its_docker_log_size():
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text())
+    for name, service in compose["services"].items():
+        logging_cfg = service.get("logging", {})
+        assert logging_cfg.get("driver") == "json-file", name
+        assert logging_cfg.get("options") == {"max-size": "10m", "max-file": "3"}, name
