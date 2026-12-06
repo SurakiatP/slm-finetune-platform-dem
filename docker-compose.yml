@@ -29,6 +29,15 @@ x-app-env: &app-env
   PYTHONUNBUFFERED: "1"
   PYTHONDONTWRITEBYTECODE: "1"
 
+# Caps Docker's own stdout log (`docker logs`) per container: 3 files x
+# 10 MB, oldest dropped. Long-term history is the daily files on the
+# `slm-logs` volume (LOG_DIR), which log-janitor keeps for 30 days.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-gpu-deploy: &gpu-deploy
   resources:
     reservations:
@@ -39,6 +48,7 @@ x-gpu-deploy: &gpu-deploy
 
 services:
   postgres:
+    logging: *default-logging
     image: postgres:16-alpine
     container_name: slm-postgres
     restart: unless-stopped
@@ -66,6 +76,7 @@ services:
     networks: [slm-net]
 
   redis:
+    logging: *default-logging
     image: redis:7-alpine
     container_name: slm-redis
     restart: unless-stopped
@@ -81,6 +92,7 @@ services:
     networks: [slm-net]
 
   minio:
+    logging: *default-logging
     image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
     container_name: slm-minio
     restart: unless-stopped
@@ -101,6 +113,7 @@ services:
     networks: [slm-net]
 
   minio-init:
+    logging: *default-logging
     image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
     container_name: slm-minio-init
     depends_on:
@@ -127,6 +140,7 @@ services:
     networks: [slm-net]
 
   mlflow:
+    logging: *default-logging
     # Pre-built in CI and pushed to GHCR (see .github/workflows/build-images.yml).
     # On the VM, `docker compose pull` fetches this instead of building locally —
     # the 15 GB pasaflow box reboots under a from-scratch build. `build:` is kept
@@ -184,6 +198,7 @@ services:
     networks: [slm-net]
 
   api:
+    logging: *default-logging
     image: ghcr.io/surakiatp/slm-api:dev
     build:
       context: .
@@ -252,6 +267,7 @@ services:
   # downloads. See docker/edge.nginx.conf for the actual routing/rate-limit
   # rules — this service block only wires it up.
   edge:
+    logging: *default-logging
     image: nginx:1.27-alpine
     container_name: slm-edge
     restart: unless-stopped
@@ -277,6 +293,7 @@ services:
   # for why token/dashboard mode was rejected) and route everything to
   # `edge`, never straight to `api`.
   cloudflared:
+    logging: *default-logging
     image: cloudflare/cloudflared:latest
     container_name: slm-cloudflared
     restart: unless-stopped
@@ -320,6 +337,7 @@ services:
     networks: [slm-net]
 
   worker:
+    logging: *default-logging
     image: ghcr.io/surakiatp/slm-worker:dev
     build:
       context: .
@@ -379,6 +397,7 @@ services:
   # no longer has to wait behind — or block — GPU training/export/eval jobs
   # on the single `worker` service above.
   worker-cpu:
+    logging: *default-logging
     # Reuses the API image rather than building a new one: docker/api.
     # Dockerfile already does `COPY workers ./workers` and installs the full
     # base dependency set (celery, openai, tenacity, redis, sqlalchemy) that
@@ -427,6 +446,7 @@ services:
   # `slm-logs` volume, see LOG_DIR above) once they are older than 30 days.
   # Runs every night at 03:00 container time (UTC).
   log-janitor:
+    logging: *default-logging
     image: alpine:3.20
     container_name: slm-log-janitor
     restart: unless-stopped
@@ -439,6 +459,7 @@ services:
     networks: [slm-net]
 
   ollama:
+    logging: *default-logging
     image: ollama/ollama:latest
     container_name: slm-ollama
     restart: unless-stopped
@@ -453,6 +474,7 @@ services:
   # prometheus.yml's `api` job) and `gpu-exporter` below. Loopback-bound like
   # everything else — see tests/unit/test_compose_port_exposure.py.
   prometheus:
+    logging: *default-logging
     image: prom/prometheus:v3.13.2
     container_name: slm-prometheus
     restart: unless-stopped
@@ -481,6 +503,7 @@ services:
   # stack, and no other service's `depends_on` may ever be pointed at it —
   # see tests/unit/test_prometheus_stack.py's depends_on guard.
   gpu-exporter:
+    logging: *default-logging
     image: utkuozdemir/nvidia_gpu_exporter:1.13.1
     container_name: slm-gpu-exporter
     restart: unless-stopped
