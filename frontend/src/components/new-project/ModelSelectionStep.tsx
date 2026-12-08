@@ -1,9 +1,10 @@
 import { useLanguage } from "@/i18n/LanguageContext";
-import { Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
-import { useBaseModels } from "@/hooks/queries";
+import { useBaseModels, useDataset } from "@/hooks/queries";
+import { SMALL_DATASET_ROWS } from "@/lib/trainingConfig";
 import { toErrorDetail, type ProjectFormData } from "@/pages/NewProject";
 
 interface ModelSelectionStepProps {
@@ -26,6 +27,13 @@ const detailTitleColors = {
 export function ModelSelectionStep({ formData, updateForm }: ModelSelectionStepProps) {
   const { data: models, isLoading, isError, error, refetch } = useBaseModels();
   const { t } = useLanguage();
+  // The wizard always launches a manual run; warn when the dataset is too
+  // small for the default config (DEF-031). Template splits carry their size.
+  const { data: dataset } = useDataset(formData.trainingDatasetId ?? "", {
+    enabled: !!formData.trainingDatasetId && !formData.templateDataset,
+  });
+  const numSamples = formData.templateDataset?.numSamples ?? dataset?.num_samples ?? null;
+  const smallDataset = numSamples !== null && numSamples < SMALL_DATASET_ROWS;
 
   return (
     <div className="space-y-4">
@@ -35,6 +43,16 @@ export function ModelSelectionStep({ formData, updateForm }: ModelSelectionStepP
           {t("newProject.model.hint")}
         </p>
       </div>
+
+      {smallDataset && (
+        <div role="status" className="flex items-start gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/5 p-3 text-xs text-yellow-700 dark:text-yellow-400">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>
+            {t("trainCreate.smallDatasetWarning").replace("{count}", numSamples.toLocaleString())}{" "}
+            {t("newProject.model.smallDatasetHpoHint")}
+          </span>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status">

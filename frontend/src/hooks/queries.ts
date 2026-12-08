@@ -162,11 +162,12 @@ export function useDatasets(
   })
 }
 
-export function useDataset(id: string, opts: { refetchInterval?: RefetchInterval<Dataset> } = {}) {
+export function useDataset(id: string, opts: { refetchInterval?: RefetchInterval<Dataset>; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.dataset(id),
     queryFn: () => datasets.getDataset(id),
     refetchInterval: opts.refetchInterval,
+    enabled: opts.enabled ?? true,
   })
 }
 

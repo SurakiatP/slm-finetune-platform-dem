@@ -38,6 +38,7 @@ import { useJobProgress } from "@/hooks/useJobProgress";
 import { isTerminalStatus, type Training, type MetricPoint } from "@/api/types";
 import { formatDuration, formatNumber, shortId, formatTime, formatDateTime } from "@/lib/format";
 import { useTaskTypeLabel } from "@/lib/labels";
+import { manualConfigSummary } from "@/lib/trainingConfig";
 import { cn } from "@/lib/utils";
 
 const clockTime = (iso: string | null | undefined) => formatTime(iso);
@@ -185,10 +186,15 @@ export default function TrainingMonitor() {
     const points = trainingMetrics?.metrics?.epoch;
     return points && points.length > 0 ? points[points.length - 1].value : null;
   })();
+  // Epochs/grad_accum the server actually used (it may have resized them for
+  // a small dataset — DEF-031), not the dialog's defaults.
+  const selectedConfig = selected ? manualConfigSummary(selected) : null;
   const epochProgressLabel = liveTraining
     ? `${liveTraining.epoch.toFixed(1)} / ${liveTraining.epochs_total}`
     : storedEpoch !== null
-      ? storedEpoch.toFixed(1)
+      ? selectedConfig
+        ? `${storedEpoch.toFixed(1)} / ${selectedConfig.epochs}`
+        : storedEpoch.toFixed(1)
       : selected?.status === "completed"
         ? t("training.completed")
         : "—";
@@ -320,6 +326,14 @@ export default function TrainingMonitor() {
               </Badge>
               <StatusBadge status={selected.status} />
               <QueueBadge queueState={selected.queue_state} queuePosition={selected.queue_position} />
+              {selectedConfig && (
+                <span className="text-xs text-muted-foreground">
+                  {t("trainingMonitor.configSummary")
+                    .replace("{epochs}", String(selectedConfig.epochs))
+                    .replace("{gradAccum}", String(selectedConfig.gradAccum))
+                    .replace("{batch}", selectedConfig.batchSize != null ? String(selectedConfig.batchSize) : "—")}
+                </span>
+              )}
             </div>
             {canCancel && (
               <Button variant="destructive" size="sm" onClick={() => setCancelOpen(true)} disabled={cancelMutation.isPending}>

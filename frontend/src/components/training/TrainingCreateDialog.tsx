@@ -21,7 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useBaseModels, useProject, useStartTraining } from "@/hooks/queries";
+import { useBaseModels, useDataset, useProject, useStartTraining } from "@/hooks/queries";
+import { SMALL_DATASET_ROWS } from "@/lib/trainingConfig";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { suggestTrainingName } from "@/components/model/modelNaming";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -72,12 +73,21 @@ const manualDefaults: ManualFormState = {
   lora_dropout: "0.05",
 };
 
+// Epochs and grad_accum are left out while they still hold the defaults so
+// the Engine can size them to the dataset (DEF-031): it only adjusts fields
+// the request did not set. Server defaults equal these, so nothing else
+// changes for large datasets.
+const AUTO_SIZED_FIELDS = ["num_train_epochs", "gradient_accumulation_steps"] as const;
+
 function buildManualConfig(form: ManualFormState): ManualTrainingConfig {
+  const autoSized: Partial<Record<(typeof AUTO_SIZED_FIELDS)[number], number>> = {};
+  for (const key of AUTO_SIZED_FIELDS) {
+    if (form[key] !== manualDefaults[key]) autoSized[key] = Number(form[key]);
+  }
   return {
     learning_rate: Number(form.learning_rate),
-    num_train_epochs: Number(form.num_train_epochs),
+    ...autoSized,
     per_device_train_batch_size: Number(form.per_device_train_batch_size),
-    gradient_accumulation_steps: Number(form.gradient_accumulation_steps),
     warmup_ratio: Number(form.warmup_ratio),
     weight_decay: Number(form.weight_decay),
     lr_scheduler_type: form.lr_scheduler_type,
@@ -207,6 +217,8 @@ export default function TrainingCreateDialog({
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: baseModels, isLoading: baseModelsLoading } = useBaseModels();
+  const { data: dataset } = useDataset(datasetId);
+  const smallDataset = dataset != null && dataset.num_samples < SMALL_DATASET_ROWS;
   const startTraining = useStartTraining();
   const launch = useSingleFlight();
 
@@ -387,6 +399,17 @@ export default function TrainingCreateDialog({
             <p className="text-xs text-muted-foreground">
               {mode === "manual" ? t("trainCreate.modeManualDesc") : t("trainCreate.modeHpoDesc")}
             </p>
+            {mode === "manual" && smallDataset && (
+              <div
+                role="status"
+                className="flex flex-col items-start gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/5 p-3 text-xs text-yellow-700 dark:text-yellow-400 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <span>{t("trainCreate.smallDatasetWarning").replace("{count}", dataset.num_samples.toLocaleString())}</span>
+                <Button type="button" size="sm" variant="outline" onClick={() => setMode("hpo")}>
+                  {t("trainCreate.switchToHpo")}
+                </Button>
+              </div>
+            )}
           </div>
 
           {mode === "hpo" && (
