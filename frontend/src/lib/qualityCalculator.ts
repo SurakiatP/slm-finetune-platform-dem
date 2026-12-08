@@ -2,6 +2,54 @@
 import { expandDataset, getLabelColumn, getTextColumn, type ExpandedRow } from "./datasetExpander";
 import type { QualityReport, QualityIssue, ClassDistribution, LengthBucket } from "@/data/qualityReportMockData";
 
+// Rows-per-class thresholds — must match api/services/dataset_insights.py
+// `_compute_score` (UAT DEF-034): a tiny dataset with balanced classes must
+// not score 100. 30 is the per-class minimum the Insights page recommends.
+const MIN_ROWS_PER_CLASS = 30;
+const HEALTHY_ROWS_PER_CLASS = 100;
+
+export interface ScoreInputs {
+  classDistribution: ClassDistribution[];
+  totalRows: number;
+  duplicateRows: number;
+  missingLabels: number;
+  outliers: number;
+}
+
+/** Overall 0–100 readiness score. Start at 100 and deduct per problem. */
+export function computeOverallScore({ classDistribution, totalRows, duplicateRows, missingLabels, outliers }: ScoreInputs): number {
+  let score = 100;
+  if (classDistribution.length > 0) {
+    const minPct = Math.min(...classDistribution.map((c) => c.percent));
+    if (minPct < 5) score -= 25;
+    else if (minPct < 10) score -= 12;
+    const minRows = Math.min(...classDistribution.map((c) => c.count));
+    if (minRows < MIN_ROWS_PER_CLASS) score -= 40;
+    else if (minRows < HEALTHY_ROWS_PER_CLASS) score -= 15;
+  }
+  score -= Math.min(15, Math.round((duplicateRows / Math.max(totalRows, 1)) * 100));
+  score -= Math.min(10, Math.round((missingLabels / Math.max(totalRows, 1)) * 100));
+  score -= Math.min(8, outliers);
+  return Math.max(15, Math.min(100, score));
+}
+
+/** Issue paired with the rows-per-class deduction (id matches the Engine's). */
+export function tooFewRowsPerClassIssue(classDistribution: ClassDistribution[]): QualityIssue | null {
+  if (classDistribution.length === 0) return null;
+  const smallest = classDistribution.reduce((a, b) => (b.count < a.count ? b : a));
+  if (smallest.count >= HEALTHY_ROWS_PER_CLASS) return null;
+  const critical = smallest.count < MIN_ROWS_PER_CLASS;
+  return {
+    id: "too_few_rows_per_class",
+    severity: critical ? "critical" : "warning",
+    category: "imbalance",
+    title: `Too few rows per class — '${smallest.label}' has ${smallest.count}`,
+    description: `Fine-tuning needs at least ${MIN_ROWS_PER_CLASS} rows per class (${HEALTHY_ROWS_PER_CLASS}+ recommended).`,
+    affectedRows: smallest.count,
+    suggestion: `Generate or collect more rows so every class has at least ${critical ? MIN_ROWS_PER_CLASS : HEALTHY_ROWS_PER_CLASS}.`,
+  };
+}
+
 export function computeQualityReport(datasetId: string): QualityReport {
   const rows = expandDataset(datasetId);
   const labelCol = getLabelColumn(datasetId);
@@ -99,6 +147,9 @@ export function computeQualityReport(datasetId: string): QualityReport {
     }
   }
 
+  const rowsPerClass = tooFewRowsPerClassIssue(classDistribution);
+  if (rowsPerClass) issues.push(rowsPerClass);
+
   if (duplicateRows > 0) {
     issues.push({
       id: "iss-duplicates",
@@ -147,18 +198,7 @@ export function computeQualityReport(datasetId: string): QualityReport {
     });
   }
 
-  // ---- Overall score ----
-  // Start at 100, deduct for each problem class
-  let score = 100;
-  if (totalClass > 0) {
-    const minPct = classDistribution[classDistribution.length - 1]?.percent ?? 100;
-    if (minPct < 5) score -= 25;
-    else if (minPct < 10) score -= 12;
-  }
-  score -= Math.min(15, Math.round((duplicateRows / Math.max(rows.length, 1)) * 100));
-  score -= Math.min(10, Math.round((missingLabels / Math.max(rows.length, 1)) * 100));
-  score -= Math.min(8, outliers);
-  score = Math.max(15, Math.min(100, score));
+  const score = computeOverallScore({ classDistribution, totalRows: rows.length, duplicateRows, missingLabels, outliers });
 
   return {
     overallScore: score,

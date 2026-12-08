@@ -11,7 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft, Database, CheckCircle2, AlertTriangle, Tag, Activity, FileText, Loader2, Sparkles } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { SentinelBadge } from "@/components/dataset/SentinelBadge";
-import { isSentinelLabel } from "@/lib/labels";
+import { datasetRoleTag, isSentinelLabel } from "@/lib/labels";
+import { pickCurrentDataset } from "@/components/project-pipeline/deriveStages";
 import { DatasetList } from "@/components/dataset/DatasetList";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
 import { useLanguage } from "@/i18n/LanguageContext";
@@ -38,7 +39,9 @@ export default function DatasetInsights() {
 
   useEffect(() => {
     if (!selectedDataset || !datasets.some((dataset) => dataset.id === selectedDataset)) {
-      setSelectedDataset(datasets[0]?.id);
+      // Default to the latest training dataset — a hold-out or seed is not
+      // what the user trains on (DEF-034).
+      setSelectedDataset((pickCurrentDataset(datasets) ?? datasets[0])?.id);
     }
   }, [datasets, selectedDataset]);
 
@@ -57,6 +60,7 @@ export default function DatasetInsights() {
     healthy: c.count >= minPerClass,
   }));
   const datasetMeta = datasets.find((dataset) => dataset.id === selectedDataset);
+  const isHoldout = datasetMeta ? datasetRoleTag(datasetMeta) === "hold-out" : false;
 
   if (isLoading) {
     return (
@@ -141,7 +145,9 @@ export default function DatasetInsights() {
                 <AlertDescription>
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <p className="text-sm font-semibold text-foreground">{band.label}</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {isHoldout ? t("insights.holdoutNotForTraining") : band.label}
+                      </p>
                       <p className="text-xs text-muted-foreground mt-0.5">
                       {t("insights.readinessDesc").replace("{score}", String(report.overall_quality_score))}
                       </p>
@@ -300,9 +306,11 @@ export default function DatasetInsights() {
                 <p className="text-xs text-muted-foreground">
                   {datasetMeta?.name} · {t('insights.rows').replace('{n}', datasetMeta?.num_samples.toLocaleString() ?? '0')}
                 </p>
-                <Button asChild>
-                  <Link to={`/projects/${id}/training`}>{t("insights.startTraining")} →</Link>
-                </Button>
+                {!isHoldout && (
+                  <Button asChild>
+                    <Link to={`/projects/${id}/training`}>{t("insights.startTraining")} →</Link>
+                  </Button>
+                )}
               </div>
             </FadeIn>
               </>
