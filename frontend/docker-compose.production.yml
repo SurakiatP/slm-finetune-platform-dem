@@ -51,6 +51,13 @@ services:
       TUNELAB_WEB_ORIGIN: ${FRONTEND_ORIGIN:?Set the public HTTPS frontend origin}
       TUNELAB_DEV_ORIGIN: ${FRONTEND_ORIGIN:?Set the public HTTPS frontend origin}
       TUNELAB_SELFHOSTED_ORIGIN: ${SELFHOSTED_ORIGIN:?Set the public HTTPS self-hosted frontend origin}
+      # DEF-002: "forgot password" mail. Optional; the realm import reads
+      # these, the password stays in the server env, never in the repo.
+      TUNELAB_SMTP_HOST: ${SMTP_HOST:-}
+      TUNELAB_SMTP_PORT: ${SMTP_PORT:-587}
+      TUNELAB_SMTP_FROM: ${SMTP_FROM:-}
+      TUNELAB_SMTP_USER: ${SMTP_USER:-}
+      TUNELAB_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     volumes:
       - ./docker/keycloak/tunelab-realm.json:/opt/keycloak/data/import/tunelab-realm.json:ro
       - ./docker/keycloak/themes/tunelab:/opt/keycloak/themes/tunelab:ro

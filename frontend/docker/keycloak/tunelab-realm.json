@@ -10,7 +10,17 @@
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": false,
+  "resetPasswordAllowed": true,
+  "smtpServer": {
+    "host": "${TUNELAB_SMTP_HOST:}",
+    "port": "${TUNELAB_SMTP_PORT:587}",
+    "from": "${TUNELAB_SMTP_FROM:}",
+    "fromDisplayName": "TuneLab",
+    "starttls": "true",
+    "auth": "true",
+    "user": "${TUNELAB_SMTP_USER:}",
+    "password": "${TUNELAB_SMTP_PASSWORD:}"
+  },
   "rememberMe": true,
   "bruteForceProtected": true,
   "clients": [
