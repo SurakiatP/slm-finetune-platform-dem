@@ -14,6 +14,7 @@ import logging
 from dataclasses import dataclass
 
 from ai_engine.data_gen.openrouter_client import OpenRouterClient
+from ai_engine.data_gen.usage import STAGE_EVAL_JUDGE, UsageAccumulator
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ class JudgeRowResult:
 @dataclass(frozen=True)
 class JudgeBatchResult:
     rows: list[JudgeRowResult]
-    mean_score: float
+    mean_score: float | None  # None when every row was skipped (no signal vs. score=0)
     judge_model: str
     skipped: int  # rows where the judge response failed to parse
 
@@ -58,6 +59,7 @@ def judge_rows(
     expected: list[str],
     predicted: list[str],
     temperature: float = 0.0,
+    usage: UsageAccumulator | None = None,
 ) -> JudgeBatchResult:
     """Score `predicted` answers against `expected`, one OpenRouter call per row.
 
@@ -68,6 +70,12 @@ def judge_rows(
         expected: gold answers.
         predicted: model outputs.
         temperature: 0.0 for deterministic grading (recommended).
+        usage: optional accumulator. Passed *in* rather than returned on
+            `JudgeBatchResult` for the same reason SDG threads one into
+            `generate()`: a run that raises never returns a result, and the
+            tokens it burned before raising still have to be billed. With
+            `None` the judge simply runs unmetered (the pre-2026-08-08
+            behaviour, kept for callers that have no accumulator).
 
     Returns:
         `JudgeBatchResult` — per-row scores, mean across **successful** rows
@@ -82,29 +90,94 @@ def judge_rows(
     skipped = 0
 
     for q, exp, pred in zip(questions, expected, predicted):
-        prompt = _JUDGE_USER_TEMPLATE.format(question=q, expected=exp, predicted=pred)
-        try:
-            chat = client.chat(
-                system=_JUDGE_SYSTEM,
-                user=prompt,
-                temperature=temperature,
-                model=judge_model,
-                response_format={"type": "json_object"},
-            )
-            score, reason = _parse_judge_response(chat.content)
-            rows.append(JudgeRowResult(score=score, reason=reason))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("judge: row failed (%s); skipping", exc)
+        row = _judge_one_row(
+            client=client,
+            judge_model=judge_model,
+            question=q,
+            expected=exp,
+            predicted=pred,
+            temperature=temperature,
+            usage=usage,
+        )
+        if row is None:
             skipped += 1
+        else:
+            rows.append(row)
+        # Budget is checked per row, after that row's tokens are recorded —
+        # the same "cap spend as it happens, not once at submit" reasoning
+        # `UsageAccumulator.check_budget` documents. A 500-row judge pass is
+        # exactly the shape of run a submit-only check cannot stop.
+        if usage is not None:
+            usage.check_budget()
 
-    successful = [r.score for r in rows]
-    mean = (sum(successful) / len(successful)) if successful else 0.0
     return JudgeBatchResult(
         rows=rows,
-        mean_score=float(mean),
+        mean_score=_aggregate_mean(rows),
         judge_model=judge_model,
         skipped=skipped,
     )
+
+
+# ---- per-row + aggregation helpers ----------------------------------------
+
+
+def _build_judge_user_prompt(question: str, expected: str, predicted: str) -> str:
+    """Render the user-side prompt the judge model sees for one row."""
+    return _JUDGE_USER_TEMPLATE.format(
+        question=question, expected=expected, predicted=predicted
+    )
+
+
+def _judge_one_row(
+    *,
+    client: OpenRouterClient,
+    judge_model: str,
+    question: str,
+    expected: str,
+    predicted: str,
+    temperature: float,
+    usage: UsageAccumulator | None = None,
+) -> JudgeRowResult | None:
+    """Judge a single row; ``None`` on any OpenRouter / parse failure."""
+    prompt = _build_judge_user_prompt(question, expected, predicted)
+    try:
+        chat = client.chat(
+            system=_JUDGE_SYSTEM,
+            user=prompt,
+            temperature=temperature,
+            model=judge_model,
+            response_format={"type": "json_object"},
+        )
+        # Record BEFORE parsing, deliberately. A row whose JSON fails to
+        # parse is `skipped` for scoring purposes but was still a paid
+        # OpenRouter call — billing it only on the parse-success path would
+        # under-report exactly the runs that go wrong. `chat.model` (not
+        # `judge_model`) because OpenRouter may serve a different concrete
+        # model than the one requested.
+        if usage is not None:
+            usage.add(
+                chat.model,
+                STAGE_EVAL_JUDGE,
+                chat.prompt_tokens,
+                chat.completion_tokens,
+            )
+        score, reason = _parse_judge_response(chat.content)
+        return JudgeRowResult(score=score, reason=reason)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("judge: row failed (%s); skipping", exc)
+        return None
+
+
+def _aggregate_mean(rows: list[JudgeRowResult]) -> float | None:
+    """Mean of successful row scores; ``None`` when every row was skipped.
+
+    Returning ``None`` (not 0.0) is intentional: a zero would suggest "scored
+    1 across the board" which is qualitatively different from "no judge
+    signal at all".
+    """
+    if not rows:
+        return None
+    return sum(r.score for r in rows) / len(rows)
 
 
 # ---- parsing ---------------------------------------------------------------

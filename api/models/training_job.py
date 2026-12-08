@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, Float, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,10 +23,19 @@ class TrainingJob(Base, TimestampMixin):
     __tablename__ = "training_jobs"
 
     id: Mapped[UUID] = uuid_pk()
-    project_id: Mapped[UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        nullable=False,
+    # project_id is nullable so a training run (and its ModelArtifact, if
+    # any) can outlive its project: deleting a Project now sets this to NULL
+    # (ondelete="SET NULL") instead of cascading the delete into the run
+    # (user decision D10 — "deleting a project must KEEP its trained
+    # models"). Mirrors Dataset.project_id (see api/models/dataset.py).
+    project_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
+    )
+    owner_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True,
+        doc="Owner copied at submission; survives project deletion. NULL fails closed with auth.",
     )
     dataset_id: Mapped[UUID] = mapped_column(
         ForeignKey("datasets.id", ondelete="RESTRICT"),
@@ -61,6 +70,10 @@ class TrainingJob(Base, TimestampMixin):
         nullable=False,
         doc="Full ManualTrainingConfig or HPOConfig payload.",
     )
+    context_snapshot: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True,
+        doc="Effective template, prompt and dataset split context; separate from strict training config.",
+    )
 
     # HPO-only outcome columns; null for manual runs.
     best_metric_value: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -70,7 +83,33 @@ class TrainingJob(Base, TimestampMixin):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    project: Mapped["Project"] = relationship(back_populates="training_jobs")
+    # -- auto-pipeline (auto-export + auto-evaluate after training) --------
+    auto_export: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+        doc="If true, kick off GGUF export automatically when training completes.",
+    )
+    auto_evaluate: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+        doc="If true, kick off evaluation automatically after export completes.",
+    )
+    auto_pipeline: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB,
+        nullable=True,
+        doc=(
+            "Per-stage progress for the auto-export/auto-evaluate pipeline, e.g. "
+            '{"export": {"status": "pending|running|completed|failed|skipped", '
+            '"artifact_id": str|null, "error": str|null}, '
+            '"evaluate": {"status": "pending|running|completed|failed|skipped", '
+            '"evaluation_id": str|null, "skip_reason": str|null, "error": str|null}}. '
+            "Null until the pipeline is kicked off."
+        ),
+    )
+
+    project: Mapped["Project | None"] = relationship(back_populates="training_jobs")
     dataset: Mapped["Dataset"] = relationship(back_populates="training_jobs")
     model_artifact: Mapped["ModelArtifact | None"] = relationship(
         back_populates="training_job",
