@@ -67,7 +67,7 @@ import httpx
 from fastapi import HTTPException, status
 from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import request_context
@@ -419,8 +419,11 @@ async def _list_deployed_models(db: AsyncSession, owner_id: str) -> ModelDescrip
 async def _resolve_for_key(
     db: AsyncSession, identifier: str, owner_id: str
 ) -> tuple[str, Deployment]:
-    """Resolve `identifier` (a Deployment id or a model tag) to
-    `(ollama_tag, Deployment)` for a key-authenticated caller.
+    """Resolve `identifier` (a ModelArtifact id, a Deployment id, or a model
+    tag) to `(ollama_tag, Deployment)` for a key-authenticated caller.
+
+    The model (artifact) id is the recommended value: it survives a
+    redeploy, while a deployment id changes every time (DEF-035).
 
     Scoped to the caller's own **RUNNING** deployments only — a base-model
     tag, another owner's deployment, or a PENDING/COMPLETED/FAILED one of
@@ -432,15 +435,21 @@ async def _resolve_for_key(
         detail=f"Model {identifier} not found or not deployed",
     )
     try:
-        deployment_id: UUID | None = UUID(identifier)
+        uid: UUID | None = UUID(identifier)
     except (ValueError, TypeError):
-        deployment_id = None
+        uid = None
 
-    if deployment_id is not None:
-        stmt = select(Deployment).where(
-            Deployment.id == deployment_id,
-            Deployment.owner_id == owner_id,
-            Deployment.status == JobStatus.RUNNING,
+    if uid is not None:
+        # One RUNNING slot per artifact, so this matches at most one row;
+        # limit(1) only keeps a broken invariant from turning into a 500.
+        stmt = (
+            select(Deployment)
+            .where(
+                or_(Deployment.id == uid, Deployment.model_artifact_id == uid),
+                Deployment.owner_id == owner_id,
+                Deployment.status == JobStatus.RUNNING,
+            )
+            .limit(1)
         )
     else:
         stmt = (

@@ -256,7 +256,11 @@ accepts either a Supabase/OIDC JWT (above) or an
 A key is deliberately narrower than a JWT:
 
 - It only ever resolves the caller's own **`RUNNING`** deployments, by
-  deployment id or by model tag — a `PENDING`/`COMPLETED`/`FAILED`
+  model id (`ModelArtifact` id), deployment id, or model tag. **Use the
+  model id**: it stays the same when the model is stopped and deployed
+  again, so client code keeps working. A deployment id still works, but
+  every redeploy creates a new one and the old id then answers `404`
+  (DEF-035). A `PENDING`/`COMPLETED`/`FAILED`
   deployment, another owner's deployment, an unknown identifier, and a raw
   base-model tag (never deployed, so never reachable this way) all collapse
   into the same `404` ("Model `{identifier}` not found or not deployed") —
