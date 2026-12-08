@@ -303,7 +303,8 @@ export function useTrainingMetrics(id: string, enabled = true) {
 export function useStartTraining() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: TrainingRequest) => trainings.startTraining(body, crypto.randomUUID()),
+    mutationFn: ({ body, idempotencyKey }: { body: TrainingRequest; idempotencyKey: string }) =>
+      trainings.startTraining(body, idempotencyKey),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['trainings'] })
     },

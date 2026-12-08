@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBaseModels, useProject, useStartTraining } from "@/hooks/queries";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { suggestTrainingName } from "@/components/model/modelNaming";
 import { useLanguage } from "@/i18n/LanguageContext";
 
@@ -207,6 +208,7 @@ export default function TrainingCreateDialog({
 
   const { data: baseModels, isLoading: baseModelsLoading } = useBaseModels();
   const startTraining = useStartTraining();
+  const launch = useSingleFlight();
 
   const reset = () => {
     setMode("manual");
@@ -222,6 +224,7 @@ export default function TrainingCreateDialog({
     setPruner("median");
     setFormError(null);
     startTraining.reset();
+    launch.release();
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -281,19 +284,20 @@ export default function TrainingCreateDialog({
       };
     }
 
-    startTraining.mutate(body, {
-      onSuccess: (res) => {
+    launch
+      .run((idempotencyKey) => startTraining.mutateAsync({ body, idempotencyKey }))
+      .then((res) => {
+        if (!res) return;
         onStarted?.(res.training_id);
         handleOpenChange(false);
-      },
-      onError: (err) => {
+      })
+      .catch((err: unknown) => {
         if (err instanceof ApiError && err.status === 409) {
           setNameError(err.message);
           return;
         }
         setFormError(err instanceof Error ? err.message : String(err));
-      },
-    });
+      });
   };
 
   const numField = (label: string, key: keyof ManualFormState, hint?: string, step?: number) => (
@@ -572,8 +576,8 @@ export default function TrainingCreateDialog({
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={startTraining.isPending}>
-              {startTraining.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            <Button type="submit" disabled={launch.busy || startTraining.isPending}>
+              {(launch.busy || startTraining.isPending) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {t("trainCreate.submitCta")}
             </Button>
           </DialogFooter>

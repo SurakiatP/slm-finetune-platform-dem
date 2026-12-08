@@ -10,6 +10,7 @@ import { ModelSelectionStep } from "@/components/new-project/ModelSelectionStep"
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
 import { ApiError } from "@/api/client";
 import { useCreateProject, useStartTraining } from "@/hooks/queries";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import type { JobStatus, Project, TaskType } from "@/api/types";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { suggestTrainingName } from "@/components/model/modelNaming";
@@ -66,7 +67,6 @@ export default function NewProject() {
   const [engineProject, setEngineProject] = useState<Project | null>(null);
   const [projectError, setProjectError] = useState<{ detail: string; code?: string | null } | null>(null);
   const [launchError, setLaunchError] = useState<{ detail: string; code?: string | null } | null>(null);
-  const [launching, setLaunching] = useState(false);
   // One Idempotency-Key per project-creation request: a retry of the same
   // request reuses it, a changed task type (= a new project) gets a new one.
   const [createKey, setCreateKey] = useState(() => crypto.randomUUID());
@@ -76,6 +76,8 @@ export default function NewProject() {
 
   const createProjectMutation = useCreateProject();
   const startTrainingMutation = useStartTraining();
+  const launch = useSingleFlight();
+  const launching = launch.busy;
 
   const updateForm = (partial: Partial<ProjectFormData>) => {
     setFormData((prev) => {
@@ -163,26 +165,28 @@ export default function NewProject() {
   };
 
   const handleLaunch = async () => {
-    if (launching || !engineProject || !formData.trainingDatasetId || !formData.baseModel) return;
+    if (!engineProject || !formData.trainingDatasetId || !formData.baseModel) return;
+    const body = {
+      project_id: engineProject.id,
+      dataset_id: formData.trainingDatasetId,
+      base_model: formData.baseModel,
+      training_name: suggestTrainingName(engineProject.name),
+      mode: "manual" as const,
+      manual_config: formData.maxSeqLength ? { max_seq_length: formData.maxSeqLength } : undefined,
+    };
 
-    setLaunching(true);
-    setLaunchError(null);
     try {
-      await startTrainingMutation.mutateAsync({
-        project_id: engineProject.id,
-        dataset_id: formData.trainingDatasetId,
-        base_model: formData.baseModel,
-        training_name: suggestTrainingName(engineProject.name),
-        mode: "manual",
-        manual_config: formData.maxSeqLength ? { max_seq_length: formData.maxSeqLength } : undefined,
+      const started = await launch.run((idempotencyKey) => {
+        setLaunchError(null);
+        return startTrainingMutation.mutateAsync({ body, idempotencyKey });
       });
+      if (!started) return;
       toast({ title: t("newProject.launched"), description: engineProject.name });
       navigate(`/projects/${engineProject.id}`);
     } catch (e) {
       const detail = toErrorDetail(e);
       setLaunchError(detail);
       toast({ title: t("newProject.launchFailed"), description: detail.detail, variant: "destructive" });
-      setLaunching(false);
     }
   };
 
