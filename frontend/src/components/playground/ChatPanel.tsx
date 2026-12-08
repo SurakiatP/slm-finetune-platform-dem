@@ -140,7 +140,16 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function Ch
                     : "bg-secondary/50 border border-border rounded-bl-sm text-foreground"
                 }`}
               >
-                {msg.role === "assistant" ? <Markdown text={msg.content} /> : msg.content}
+                {msg.role === "assistant" ? (
+                  msg.content.trim() === "" ? (
+                    // Finished stream with no text: say so instead of an empty bubble (DEF-033).
+                    <span className="italic text-muted-foreground">{t("playground.emptyReply")}</span>
+                  ) : (
+                    <Markdown text={msg.content} />
+                  )
+                ) : (
+                  msg.content
+                )}
               </div>
               {msg.role === "assistant" && msg.latencyMs && (
                 <div className="flex gap-3 text-[10px] text-muted-foreground px-1">
