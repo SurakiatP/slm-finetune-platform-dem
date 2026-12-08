@@ -36,50 +36,12 @@ class _WSMessageBase(BaseModel):
 
 class SDGProgress(_WSMessageBase):
     type: Literal[WSMessageType.SDG_PROGRESS] = WSMessageType.SDG_PROGRESS
-    phase: Literal[
-        # Phase 4 phases (kept for back-compat with existing handlers).
-        "generating",
-        "validating",
-        "deduplicating",
-        "persisting",
-        # Phase 9 phases — published by the new orchestrator.
-        "format_detection",
-        "meta_prompting",
-        "judging",
-        "dedup",
-        # End-game phases — published by the worker (`workers/tasks/
-        # data_generation.py`) after the generation loop finishes, around
-        # the deterministic train/hold-out split and the two persist steps.
-        "splitting_holdout",
-        "persisting_train",
-        "persisting_holdout",
-    ] = "generating"
+    phase: Literal["generating", "validating", "deduplicating", "persisting"] = "generating"
     samples_generated: int = Field(default=0, ge=0)
     samples_target: int = Field(..., ge=1)
     samples_valid: int = Field(default=0, ge=0)
     samples_rejected: int = Field(default=0, ge=0)
     duplicates_removed: int = Field(default=0, ge=0)
-    # ---- Phase 9 additions (all optional so old emitters still validate) -
-    current_loop: int | None = Field(
-        default=None,
-        ge=0,
-        description="0-indexed SDG loop iteration; None outside the loop body.",
-    )
-    judge_rejected: int | None = Field(
-        default=None,
-        ge=0,
-        description="Rows discarded because the LLM judge scored them below threshold.",
-    )
-    judge_parse_failures: int | None = Field(
-        default=None,
-        ge=0,
-        description="Judge responses that did not parse into the JudgeScore schema.",
-    )
-    dedup_rejected: int | None = Field(
-        default=None,
-        ge=0,
-        description="Rows discarded by the MinHash LSH near-duplicate filter.",
-    )
 
 
 class TrainingProgress(_WSMessageBase):
@@ -108,31 +70,6 @@ class HPOProgress(_WSMessageBase):
     inner_progress: TrainingProgress | None = None
 
 
-class ExportProgress(_WSMessageBase):
-    type: Literal[WSMessageType.EXPORT_PROGRESS] = WSMessageType.EXPORT_PROGRESS
-    stage: Literal[
-        "downloading",
-        "merging",
-        "converting",
-        "quantizing",
-        "uploading",
-        "registering",
-    ] = Field(..., description="Current step of the GGUF/SafeTensors export pipeline.")
-    detail: str | None = Field(
-        default=None,
-        description="Free-text sub-status (e.g. the quantization level); for display only.",
-    )
-
-
-class EvaluationProgress(_WSMessageBase):
-    type: Literal[WSMessageType.EVALUATION_PROGRESS] = WSMessageType.EVALUATION_PROGRESS
-    phase: Literal["predicting", "scoring", "judging"] = Field(
-        ..., description="Current step of the evaluation pipeline."
-    )
-    rows_done: int = Field(..., ge=0, description="Rows processed so far in the current phase.")
-    rows_total: int = Field(..., ge=0, description="Total rows to process in the current phase.")
-
-
 class JobCompleted(_WSMessageBase):
     type: Literal[WSMessageType.COMPLETED] = WSMessageType.COMPLETED
     # Task-shaped result payload — kept loose because SDG / training / eval differ.
@@ -156,13 +93,7 @@ class JobFailed(_WSMessageBase):
 
 
 WSMessage = Annotated[
-    SDGProgress
-    | TrainingProgress
-    | HPOProgress
-    | ExportProgress
-    | EvaluationProgress
-    | JobCompleted
-    | JobFailed,
+    SDGProgress | TrainingProgress | HPOProgress | JobCompleted | JobFailed,
     Field(discriminator="type"),
 ]
 """Anything published to `job:{job_id}` must validate against this union."""
@@ -172,8 +103,6 @@ __all__ = [
     "SDGProgress",
     "TrainingProgress",
     "HPOProgress",
-    "ExportProgress",
-    "EvaluationProgress",
     "JobCompleted",
     "JobFailed",
     "WSMessage",
