@@ -14,8 +14,8 @@
 ```
 เครื่องเรา (Mac)                         gx10
 ─────────────────                       ───────────────────────────────
-1. test / lint / build                  3. git fetch + checkout branch
-2. git push branch          ──────►     4. docker build image ใหม่
+1. test / lint / build                  3. git fetch + checkout dev
+2. PR → merge เข้า dev       ──────►     4. docker build image ใหม่
                                         5. สลับ container slm-frontend
                                         6. ตรวจสอบ (curl + browser)
                                         7. pin image ใน env file
@@ -121,16 +121,15 @@ docker build -t slm-frontend:mono-$SHA \
 
 ```bash
 cd ~/slm-finetune-platform-dem/frontend
-# ถ้า SSH หลุด / เปิด shell ใหม่ $SHA จะว่าง — บรรทัดนี้จะหยุดให้ก่อน
-# แก้โดยรัน: SHA=$(git rev-parse --short HEAD)
-: "${SHA:?ยังไม่ได้ตั้ง SHA}"
-docker image inspect slm-frontend:mono-$SHA >/dev/null   # ต้องไม่ error = build ขั้นที่ 4 แล้ว
+SHA=$(git rev-parse --short HEAD)    # คำนวณใหม่ เผื่อ SSH หลุดแล้วตัวแปรจากขั้นที่ 4 หาย
+docker image inspect slm-frontend:mono-$SHA >/dev/null && \
 FRONTEND_IMAGE=slm-frontend:mono-$SHA docker compose \
   --env-file ~/.tunelab-main-auth.env \
   -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
   up -d --no-deps frontend
 ```
 
+- ถ้าขึ้น `No such image` = ยังไม่ได้ build image ของ SHA นี้ กลับไปทำขั้นที่ 4 (container เดิมไม่ถูกแตะ)
 - `--no-deps` = สร้างใหม่เฉพาะ `frontend` ไม่แตะ Keycloak / Postgres
 - `FRONTEND_IMAGE=...` หน้าคำสั่งมีผลแค่คำสั่งนี้ (ขั้นที่ 7 จะทำให้ถาวร)
 
