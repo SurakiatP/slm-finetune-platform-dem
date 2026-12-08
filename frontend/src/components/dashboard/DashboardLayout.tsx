@@ -51,7 +51,7 @@ export default function DashboardLayout() {
         <div className="flex-1 flex flex-col min-w-0">
           <header className="sticky top-0 z-10 flex h-14 items-center bg-background/90 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/75">
             <SidebarTrigger className="mr-4" />
-            <span className="text-sm font-medium text-muted-foreground">SLM Fine-Tuning Platform</span>
+            <span className="text-sm font-medium text-muted-foreground">TuneLab</span>
             <div className="ml-auto flex items-center gap-1">
               <BackendStatus />
               <CommandPalette />
