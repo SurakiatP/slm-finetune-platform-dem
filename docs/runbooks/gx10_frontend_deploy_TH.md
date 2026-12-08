@@ -37,14 +37,21 @@ npm run build     # prebuild จะเช็ค env + i18n ให้ด้วย
 
 ถ้าอะไรไม่ผ่าน **หยุด** แก้ก่อน อย่าอัพของที่พังขึ้นเครื่องจริง
 
-## ขั้นที่ 2 — push branch ขึ้น GitHub
+## ขั้นที่ 2 — merge เข้า `dev` บน GitHub
+
+ปกติให้ deploy จาก `dev` เท่านั้น: เปิด PR → review → merge เข้า `dev` ก่อน
 
 ```bash
-git push origin <ชื่อ-branch>
-git log --oneline -1     # จด commit SHA ไว้ ใช้เทียบบน gx10
+git fetch origin
+git log --oneline -1 origin/dev     # จด commit SHA ไว้ ใช้เทียบบน gx10
 ```
 
-gx10 ดึงโค้ดจาก GitHub ไม่ได้ดึงจากเครื่องเรา ดังนั้นต้อง push ก่อนเสมอ
+gx10 ดึงโค้ดจาก GitHub ไม่ได้ดึงจากเครื่องเรา ดังนั้นโค้ดต้องอยู่บน GitHub ก่อนเสมอ
+
+> **ข้อยกเว้น (เช่นทดสอบ UAT ก่อน merge):** deploy จาก feature branch ได้
+> ต้อง `git push origin <ชื่อ-branch>` ก่อน และ**ต้องกลับ `dev` บน gx10 ทันทีหลัง deploy**
+> (ดูท้ายขั้นที่ 7) เพราะโฟลเดอร์นี้ใช้ deploy backend ด้วย ถ้าค้างอยู่บน feature branch
+> แล้วมีคนสร้าง `slm-api` / `slm-worker` ใหม่ จะได้ backend ที่ยังไม่ผ่าน review ขึ้นไปด้วย
 
 ## ขั้นที่ 3 — เข้า gx10 และดึงโค้ด
 
@@ -81,10 +88,14 @@ git branch --show-current                                   # จดไว้ �
 docker inspect slm-frontend --format '{{.Config.Image}}'    # จด image เดิมไว้ ใช้ตอน rollback
 
 git fetch origin
-git checkout <ชื่อ-branch>
+git checkout dev       # ข้อยกเว้น: ใช้ <ชื่อ-branch> แทน
 git pull --ff-only
 git log --oneline -1   # SHA ต้องตรงกับขั้นที่ 2
 ```
+
+> ถ้า `git pull --ff-only` fail (branch ถูก force-push / rebase) และ `git status -sb`
+> ด้านบนสะอาด ให้ใช้ `git reset --hard origin/<branch-ที่-checkout>` แทน
+> ถ้า `git status` มีไฟล์ถูกแก้ **ห้าม reset** หยุดถามเจ้าของเครื่องก่อน
 
 > **ข้อควรรู้:** การ `git checkout` เปลี่ยนไฟล์ทั้ง repo รวมถึง backend ด้วย
 > แต่ container backend ไม่ restart เอง จึงไม่กระทบระบบที่รันอยู่
@@ -110,6 +121,10 @@ docker build -t slm-frontend:mono-$SHA \
 
 ```bash
 cd ~/slm-finetune-platform-dem/frontend
+# ถ้า SSH หลุด / เปิด shell ใหม่ $SHA จะว่าง — บรรทัดนี้จะหยุดให้ก่อน
+# แก้โดยรัน: SHA=$(git rev-parse --short HEAD)
+: "${SHA:?ยังไม่ได้ตั้ง SHA}"
+docker image inspect slm-frontend:mono-$SHA >/dev/null   # ต้องไม่ error = build ขั้นที่ 4 แล้ว
 FRONTEND_IMAGE=slm-frontend:mono-$SHA docker compose \
   --env-file ~/.tunelab-main-auth.env \
   -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
@@ -151,6 +166,14 @@ grep '^FRONTEND_IMAGE=' ~/.tunelab-main-auth.env
 > ไฟล์ `~/.tunelab-main-auth.env` มีความลับ (secret) อยู่ข้างใน
 > **ห้าม `cat` ห้ามเปิดดูทั้งไฟล์ ห้าม copy ออกจากเครื่อง** ใช้ `grep` บรรทัดเดียวพอ
 
+**ถ้า deploy จาก feature branch (ข้อยกเว้นในขั้นที่ 2)** — กลับ `dev` ทันที
+container `slm-frontend` ไม่กระทบ เพราะใช้ image ที่ build ไว้แล้ว:
+
+```bash
+git checkout dev && git pull --ff-only
+git branch --show-current     # ต้องเป็น dev
+```
+
 ---
 
 ## Rollback (~10 วินาที)
@@ -182,6 +205,7 @@ image เก่ายังอยู่ในเครื่อง (`docker imag
 | แก้ `name: tunelab-main` ในไฟล์ compose | ชื่อใหม่ = ฐานข้อมูล Keycloak ว่างเปล่า |
 | ลบ `~/slm-frontend-src/` | Keycloak ยัง mount realm/theme จากโฟลเดอร์นั้นอยู่ |
 | `docker compose up` โดยไม่ใส่ `--no-deps frontend` | อาจ restart Keycloak / Postgres โดยไม่ตั้งใจ |
+| ทิ้ง gx10 ค้างไว้บน feature branch | deploy backend ครั้งหน้าจะได้โค้ดที่ยังไม่ผ่าน review |
 | แตะ container ที่ไม่ใช่ของ SLM | เป็นของทีมอื่น |
 | เปิด / copy `~/.tunelab-main-auth.env` | มี secret |
 
