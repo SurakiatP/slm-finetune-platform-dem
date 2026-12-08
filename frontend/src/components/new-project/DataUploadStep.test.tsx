@@ -18,7 +18,7 @@ vi.mock('@/hooks/queries', () => ({
 
 const baseForm: ProjectFormData = {
   projectName: 'p', taskPrompt: 'Classify tickets', taskType: 'classification', baseModel: null,
-  maxSeqLength: null, seedDatasetId: null, trainingDatasetId: null, trainingDatasetStatus: null,
+  maxSeqLength: null, seedDatasetId: null, trainingDatasetId: null, trainingDatasetStatus: null, templateDataset: null,
 }
 
 function mount(form: Partial<ProjectFormData> = {}) {

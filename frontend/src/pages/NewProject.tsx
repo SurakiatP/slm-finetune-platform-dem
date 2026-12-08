@@ -28,6 +28,9 @@ export interface ProjectFormData {
    *  produced via useGenerateDataset in with_seed mode. */
   trainingDatasetId: string | null;
   trainingDatasetStatus: JobStatus | null;
+  /** The template's ready-made train split, when the project came from a
+   *  template — DataUploadStep offers it instead of the upload form. */
+  templateDataset: { id: string; numSamples: number | null } | null;
 }
 
 const initialFormData: ProjectFormData = {
@@ -39,7 +42,17 @@ const initialFormData: ProjectFormData = {
   seedDatasetId: null,
   trainingDatasetId: null,
   trainingDatasetStatus: null,
+  templateDataset: null,
 };
+
+/** The template's train split from a ProjectResponse, if any (DEF-028). */
+function templateTrainDataset(project: Project): ProjectFormData["templateDataset"] {
+  const snapshot = project.template_snapshot;
+  const id = snapshot?.train_dataset_id;
+  if (typeof id !== "string" || !id) return null;
+  const count = snapshot?.train_sample_count;
+  return { id, numSamples: typeof count === "number" ? count : null };
+}
 
 /** Normalizes a caught error into the ApiErrorLike shape ErrorDetail expects. */
 export function toErrorDetail(err: unknown): { detail: string; code?: string | null } {
@@ -89,6 +102,7 @@ export default function NewProject() {
         next.seedDatasetId = null;
         next.trainingDatasetId = null;
         next.trainingDatasetStatus = null;
+        next.templateDataset = null;
         next.baseModel = null;
         next.maxSeqLength = null;
       }
@@ -156,6 +170,10 @@ export default function NewProject() {
           } : undefined,
         } });
         setEngineProject(created);
+        const templateDataset = templateTrainDataset(created);
+        if (templateDataset) {
+          updateForm({ templateDataset, trainingDatasetId: templateDataset.id, trainingDatasetStatus: "completed" });
+        }
       } catch (e) {
         setProjectError(toErrorDetail(e));
         return;

@@ -298,6 +298,39 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
     </div>
   );
 
+  const templateDataset = formData.templateDataset;
+  const usingTemplateData = !!templateDataset && formData.trainingDatasetId === templateDataset.id;
+
+  if (usingTemplateData) {
+    const count = templateDataset.numSamples != null ? templateDataset.numSamples.toLocaleString() : "—";
+    return (
+      <div className="space-y-4">
+        <div>
+          <p className="text-sm font-semibold text-foreground">{t("newProject.data.title")}</p>
+        </div>
+        <div className="flex flex-col items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t("newProject.data.templateDataset").replace("{count}", count)}
+              </p>
+              <p className="text-xs text-muted-foreground">{t("newProject.data.templateDatasetHint")}</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => updateForm({ templateDataset: null, trainingDatasetId: null, trainingDatasetStatus: null })}
+          >
+            {t("newProject.data.useOwnData")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   const seedUploaded = !!formData.seedDatasetId;
   // Partially broken seed files are accepted but must not pass silently (DEF-025).
   const uploadResult = uploadSeed.data;

@@ -65,13 +65,17 @@ export function useBaseModelLabel(): (baseModel: string | null | undefined) => s
  * display (e.g. a badge next to its name). A dataset is "hold-out" when it
  * is a split held out of another dataset — signalled by `parent_dataset_id`
  * being set, or (fallback, in case a given response doesn't populate that
- * field) `generation_metadata.role === 'holdout'`. Otherwise a plain seed
- * upload is "seed", and everything else (SDG-generated training data) is
+ * field) `generation_metadata.role === 'holdout'`. Template projects also
+ * copy `validation` and `test` splits (api/services/templates_service.py),
+ * which are evaluation data too (DEF-028). Otherwise a plain seed upload is
+ * "seed", and everything else (SDG output, a template `train` split) is
  * "training".
  */
+const HOLDOUT_ROLES = new Set(['holdout', 'validation', 'test'])
+
 export function datasetRoleTag(ds: Dataset): 'seed' | 'training' | 'hold-out' {
   const role = (ds.generation_metadata as { role?: string } | null)?.role
-  if (ds.parent_dataset_id != null || role === 'holdout') return 'hold-out'
+  if (ds.parent_dataset_id != null || (role !== undefined && HOLDOUT_ROLES.has(role))) return 'hold-out'
   if (ds.source === 'seed') return 'seed'
   return 'training'
 }

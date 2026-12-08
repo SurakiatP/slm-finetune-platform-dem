@@ -141,6 +141,10 @@ export interface Project {
   external_project_id: string | null
   /** Engine actor ID, not Keycloak sub; never compare with frontend user.id. */
   owner_id?: string | null
+  /** Set when the project was created from a template (server-written):
+   *  includes `train_dataset_id`, `validation_dataset_id`, `test_dataset_id`
+   *  and `train_sample_count`, among other fields. */
+  template_snapshot?: Record<string, unknown> | null
   queue_state: QueueState | null
   queue_position: number | null
   owner_queue_position: number | null
