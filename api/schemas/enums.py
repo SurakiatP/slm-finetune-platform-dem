@@ -48,7 +48,6 @@ class DatasetSource(str, Enum):
     SEED = "seed"  # uploaded by the user
     SDG = "sdg"  # generated via OpenRouter
     MERGED = "merged"  # seed + sdg combined
-    UPLOADED = "uploaded"  # uploaded directly for training, not an SDG seed
 
 
 class ArtifactFormat(str, Enum):
@@ -65,8 +64,6 @@ class WSMessageType(str, Enum):
     SDG_PROGRESS = "sdg_progress"
     TRAINING_PROGRESS = "training_progress"
     HPO_PROGRESS = "hpo_progress"
-    EXPORT_PROGRESS = "export_progress"
-    EVALUATION_PROGRESS = "evaluation_progress"
     COMPLETED = "completed"
     FAILED = "failed"
 

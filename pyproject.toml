@@ -27,10 +27,7 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.10.0",
     "pydantic-settings>=2.7.0",
-    # [asyncio] pulls greenlet, which every AsyncSession needs at import.
-    # SQLAlchemy 2.1 stopped installing it implicitly (a 2026-10-03 image
-    # build crash-looped on that); <2.1 keeps us on the tested series.
-    "sqlalchemy[asyncio]>=2.0.36,<2.1",
+    "sqlalchemy>=2.0.36",
     "alembic>=1.14.0",
     # Postgres drivers: psycopg2-binary (sync, used by alembic) +
     # asyncpg (async, used by SQLAlchemy 2.0 async sessions).
@@ -42,31 +39,9 @@ dependencies = [
     "python-multipart>=0.0.17",
     "websockets>=13.1",
     "openai>=1.58.1",
-    # httpx is imported DIRECTLY by api/services/{inference_service,
-    # base_model_catalog,trainings_service,mlflow_metrics}.py,
-    # workers/ollama_client.py and workers/tasks/evaluation.py — it must be a
-    # declared dependency, not inherited transitively. Until 2026-08-16 it
-    # arrived via openai's own dependency tree; a fresh image build resolved a
-    # newer openai that no longer pulls httpx, and api + worker-cpu crash-looped
-    # on `ModuleNotFoundError: No module named 'httpx'` at boot.
-    "httpx>=0.28.0",
     "mlflow>=2.19.0",
     "optuna>=4.1.0",
     "tenacity>=9.0.0",
-    # Supabase JWT verification (api/core/auth.py). `crypto` extra pulls in
-    # cryptography for RS256/ES256 — Supabase's new publishable-key format
-    # signs with asymmetric keys verified against a JWKS endpoint.
-    "pyjwt[crypto]>=2.10.0",
-    # Phase 9 SDG hardening (ADR-007).
-    "datasketch>=1.6.0",
-    "pypdf>=5.0.0",
-    # numpy is imported DIRECTLY by ai_engine/data_gen/semantic_dedup.py
-    # (in-memory cosine-similarity matrix) — it must be a declared
-    # dependency, not inherited transitively via mlflow/torch, the same
-    # class of bug the httpx comment above documents: a future dependency
-    # bump that drops numpy from mlflow's own tree would otherwise
-    # crash-loop the worker at import time with no local signal.
-    "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
@@ -84,21 +59,10 @@ training = [
 eval = [
     "evaluate>=0.4.3",
     "rouge-score>=0.1.2",
-    "sacrebleu>=2.4.0",
     "scikit-learn>=1.6.0",
     "deepeval>=2.0.9",
 ]
-# API-only Prometheus exposition (api/core/metrics.py). Deliberately its own
-# extra rather than a base dep: the GPU worker image (docker/worker.Dockerfile)
-# must genuinely lack prometheus_client, and tests/unit/test_worker_import_surface.py
-# asserts that a worker-boot module can't import it, the same way it asserts
-# PyJWT can't reach the worker.
-metrics = [
-    "prometheus-client>=0.21",
-]
 dev = [
-    # Offline template tool-call preparation validates original JSON schemas.
-    "jsonschema>=4.26,<5",
     "pytest>=8.3.0",
     "pytest-asyncio>=0.24.0",
     "pytest-cov>=6.0.0",
@@ -106,36 +70,6 @@ dev = [
     "ruff>=0.8.0",
     "mypy>=1.13.0",
     "types-requests>=2.32.0",
-    # Snapshot / characterization-test harness (pilot).
-    # Tier 1 — pure-function snapshots:
-    "syrupy>=4.6.0",
-    # Tier 2 — mocked-external snapshots:
-    "respx>=0.21.0",
-    "moto[s3]>=5.0.0",
-    "fakeredis>=2.20.0",
-    "dirty-equals>=0.7.0",
-    # In-memory async SQLite engine for ORM/service-level unit tests
-    # (avoids requiring a real Postgres for tests/unit/test_dataset_status.py).
-    # `greenlet` is SQLAlchemy async's sync-to-async bridge — required
-    # whenever an AsyncEngine/AsyncSession is exercised, regardless of DBAPI.
-    "aiosqlite>=0.20.0",
-    "greenlet>=3.0.0",
-    # Eval libs needed by pytest (ai_engine.evaluation has deferred imports of
-    # these inside metric functions). The runtime worker installs `[eval]`
-    # separately for full coverage; pytest in the api container needs at least
-    # these two to run test_snapshot_metrics qa cases (rouge + BLEU).
-    # scikit-learn (used by metrics_classification) arrives transitively.
-    "rouge-score>=0.1.2",
-    "sacrebleu>=2.4.0",
-    # tests/unit/test_compose_port_exposure.py parses docker-compose.yml to
-    # assert that only the API is published beyond the host. Declared rather
-    # than relied on transitively: it arrives today via optuna/mlflow-skinny,
-    # and a security guard must not stop running because an unrelated
-    # dependency dropped it.
-    "pyyaml>=6.0",
-    # tests/unit/test_metrics_registry.py exercises api/core/metrics.py
-    # directly, so pytest needs it even though it's not a base dep.
-    "prometheus-client>=0.21",
 ]
 
 [project.urls]
@@ -147,9 +81,6 @@ Documentation = "https://example.com/slm-platform/docs"
 [tool.setuptools.packages.find]
 include = ["api*", "workers*", "ai_engine*"]
 exclude = ["tests*", "examples*", "docs*", "docker*", "alembic*", "scripts*"]
-
-[tool.setuptools.package-data]
-api = ["template_catalog.json"]
 
 # ---- Ruff (lint + format) ---------------------------------------------------
 
@@ -187,7 +118,6 @@ asyncio_mode = "auto"
 markers = [
     "integration: tests that require docker-compose services",
     "gpu: tests that require a CUDA GPU",
-    "characterization: snapshot tests run before/after refactor — may need recorded fixtures",
 ]
 
 # ---- Mypy -------------------------------------------------------------------

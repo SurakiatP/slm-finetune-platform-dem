@@ -5,10 +5,7 @@ platform. Users describe a task → the platform synthesizes training data with 
 fine-tunes a ≤3B-parameter model with **Unsloth + QLoRA**, tracks every run in **MLflow**,
 and serves the result via **Ollama** (OpenAI-compatible API).
 
-A web UI (React + Vite + Tailwind) now ships in [`frontend/`](./frontend): the TuneLab
-frontend, moved here with its history from `SigmaF001/smart-model-tune`. See
-[`frontend/README.md`](./frontend/README.md) for how to run it. The backend still
-exposes a clean OpenAPI contract as its public interface, so the API can be driven on its own.
+The frontend is built separately by a teammate; this repo exposes the OpenAPI contract only.
 
 > **Source of truth for scope:** [`require.md`](./require.md)
 > **Locked tech stack:** [`docs/architecture/TECH_STACK.md`](./docs/architecture/TECH_STACK.md) (ADR-001)
@@ -37,7 +34,7 @@ exposes a clean OpenAPI contract as its public interface, so the API can be driv
 | Models ≤3B parameters, must fit in QLoRA 4-bit | ADR-002 |
 | RTX 3060 12GB target hardware | `require.md` |
 | No authentication system | `require.md` |
-| Web UI lives **only** in `frontend/` (never mixed into `api`/`workers`/`ai_engine`) | Session 10 scope change |
+| No frontend code in this repo | `require.md` |
 | MLflow for experiment tracking (not W&B / TensorBoard) | ADR-001 |
 | OpenRouter for SDG (not direct OpenAI / Anthropic) | ADR-003 |
 | Celery for async jobs (never FastAPI BackgroundTasks) | ADR-004 |
@@ -49,8 +46,8 @@ exposes a clean OpenAPI contract as its public interface, so the API can be driv
 
 ```
                 ┌────────────┐
-   Web UI   ───►│ FastAPI    │◄──── WebSocket  ◄──┐
-  (frontend/)   │ (api)      │                    │
+   frontend ───►│ FastAPI    │◄──── WebSocket  ◄──┐
+   (separate)   │ (api)      │                    │
                 └─────┬──────┘                    │
                       │ enqueue                   │ pub/sub
                       ▼                           │
@@ -130,30 +127,15 @@ docker compose down            # keeps volumes (data persists)
 docker compose down -v         # wipes postgres / minio / ollama data
 ```
 
-### Web UI (optional)
-
-The React UI in [`frontend/`](./frontend) talks to the API. In dev it runs via Vite and
-proxies `/api` + `/ws` to the API on port 8000 (see `frontend/vite.config.ts`):
-
-```bash
-cd frontend
-npm install
-npm run dev -- --port 8080
-# open http://localhost:8080
-```
-
-A single tunnel/port (8080) is enough — the Vite proxy forwards API + WebSocket calls.
-
 ---
 
 ## Service endpoints
 
 | Service | URL | Notes |
 |---------|-----|-------|
-| Web UI (Vite dev) | <http://localhost:8080> | React UI; proxies `/api` + `/ws` to :8000 |
 | API (FastAPI) | <http://localhost:8000> | `/docs`, `/redoc`, `/openapi.json` |
 | WebSocket | `ws://localhost:8000/ws/jobs/{job_id}` | Per-job progress stream |
-| MLflow UI | <http://localhost:5000> | Experiments, runs, registered models. Clickable run links use `MLFLOW_PUBLIC_URL` (default `http://localhost:5000`) |
+| MLflow UI | <http://localhost:5000> | Experiments, runs, registered models |
 | MinIO console | <http://localhost:9001> | Login: `minioadmin` / `minioadmin` |
 | MinIO S3 API | <http://localhost:9000> | Used by MLflow + the API |
 | PostgreSQL | `localhost:5432` | User: `slm`, DB: `slm` |
@@ -172,32 +154,6 @@ Two ready-to-run walkthroughs ship in [`examples/`](./examples):
 - `examples/python_client.py` — async + WebSocket progress streaming
 - `examples/quickstart_curl.sh` — pure-curl version (needs `jq`)
 
-### OpenAPI spec (for the frontend team)
-
-The complete HTTP contract is committed as **[`openapi.json`](./openapi.json)**
-(OpenAPI 3.1) — feed it to a codegen tool (`openapi-typescript`, `orval`,
-`openapi-generator`, …) for a typed client, or import it into Postman/Insomnia.
-All REST routes are under the `/api/v1` prefix. When the API is running the same
-document is served live at `GET /openapi.json`, with **Swagger UI at `/docs`**
-and ReDoc at `/redoc`.
-
-Regenerate the committed file whenever the contract changes (don't hand-edit it):
-
-```bash
-DATABASE_URL=postgresql+asyncpg://x:x@localhost/x python scripts/export_openapi.py
-```
-
-**WebSocket is not in OpenAPI** (the spec covers HTTP only). The live
-job-progress channel is `GET /ws/jobs/{job_id}` (WebSocket) — `job_id` is
-returned when you submit an SDG/training/export/evaluation job, and is also
-recoverable from `GET /api/v1/datasets/{id}` as
-`generation_metadata.celery_task_id`. It has **no replay** (a client only sees
-frames published after it connects), so always pair it with REST polling of the
-resource's `status` field as a backfill. The frame payload models —
-`SDGProgress`, `TrainingProgress`, `HPOProgress`, `JobCompleted`, `JobFailed` —
-are defined in [`api/schemas/progress.py`](./api/schemas/progress.py) (they are
-not in `openapi.json` because no HTTP route references them).
-
 ### Curl snippets
 
 #### 1. Create a project
@@ -211,53 +167,6 @@ curl -X POST http://localhost:8000/api/v1/projects \
 
 #### 2. Generate a synthetic dataset
 
-> **Phase 9 contract:** with_seed mode references a previously-uploaded
-> seed dataset via `seed_dataset_id` (no inline `seed_data`). Upload the
-> seed first, then submit the SDG job. The server picks the LLM models —
-> there is no `teacher_model` override.
-
-##### 2a. Upload seed examples
-
-```bash
-# Build a tiny JSONL seed file
-cat > /tmp/seed.jsonl <<'EOF'
-{"question": "Return window?", "answer": "30 days."}
-{"question": "Need a receipt?", "answer": "Yes, please keep it."}
-{"question": "Sale items returnable?", "answer": "Sale items are final."}
-{"question": "Refund timing?", "answer": "5-7 business days."}
-{"question": "Where to ship?", "answer": "Returns Lane 123."}
-EOF
-
-curl -X POST http://localhost:8000/api/v1/datasets/upload-seed \
-  -F "project_id=<project_id>" \
-  -F "task_type=qa" \
-  -F "name=seed-v1" \
-  -F "file=@/tmp/seed.jsonl;type=application/x-ndjson"
-# → 201 Created. Body: { dataset_id, format_detection, ... }
-#   Stash dataset_id as <seed_dataset_id> for step 2b.
-```
-
-The response includes a `format_detection` audit (`ran`, `field_mapping`,
-`rows_dropped`) — when uploaded keys don't match the canonical schema
-(`text`/`label` for classification, `question`/`answer` for QA / tools)
-the server runs a key-rename pass via gemini-2.5-flash-lite before
-persisting.
-
-For QA, you can also upload a **PDF** instead of JSONL — the SDG worker
-extracts Q&A pairs from the document on its first iteration:
-
-```bash
-curl -X POST http://localhost:8000/api/v1/datasets/upload-seed \
-  -F "project_id=<project_id>" \
-  -F "task_type=qa" \
-  -F "file=@./policy.pdf;type=application/pdf"
-# → 201 Created. Body: { dataset_id, pdf_uri, ... }
-```
-
-PDFs are capped at 25 MiB / 100 pages.
-
-##### 2b. Submit the SDG job
-
 ```bash
 curl -X POST http://localhost:8000/api/v1/datasets/generate \
   -H 'Content-Type: application/json' \
@@ -267,15 +176,16 @@ curl -X POST http://localhost:8000/api/v1/datasets/generate \
     "task_type": "qa",
     "task_description": "Answer questions about our return policy",
     "num_samples": 200,
-    "seed_dataset_id": "<seed_dataset_id>"
+    "seed_data": [
+      {"question": "Return window?", "answer": "30 days."},
+      {"question": "Need a receipt?", "answer": "Yes, please keep it."},
+      {"question": "Sale items returnable?", "answer": "Sale items are final."},
+      {"question": "Refund timing?", "answer": "5-7 business days."},
+      {"question": "Where to ship?", "answer": "Returns Lane 123."}
+    ]
   }'
 # → 202 Accepted; subscribe to ws://localhost:8000/ws/jobs/{job_id} for progress
 ```
-
-The progress stream emits `SDGProgress` messages with phase markers
-(`format_detection`, `meta_prompting`, `generating`, `judging`, `dedup`,
-`persisting`) and per-loop counters (`current_loop`, `judge_rejected`,
-`judge_parse_failures`, `dedup_rejected`).
 
 #### 3. Submit a training job
 
@@ -351,15 +261,10 @@ curl -X POST http://localhost:8000/api/v1/evaluations \
   -d '{
     "model_artifact_id": "<model_id>",
     "dataset_id": "<dataset_id>",
-    "use_llm_judge": true
+    "use_llm_judge": true,
+    "judge_model": "anthropic/claude-3.5-sonnet"
   }'
 ```
-
-`judge_model` is optional — omit it to use the platform default
-(`qwen/qwen3-235b-a22b-2507`, set via `LLM_JUDGE_MODEL`). The LLM judge applies to
-**qa** and **tool_calling** only; it is skipped for **classification** (closed-set
-rule-based metrics are the right tool there). For leak-free numbers, evaluate against
-the **holdout** dataset created at SDG time (`holdout_size > 0`).
 
 ### Python (httpx + websockets)
 
@@ -394,8 +299,6 @@ slm-platform/
 ├── workers/         # Celery worker app + task definitions
 ├── ai_engine/       # Pure domain logic — data_gen, training, hpo, evaluation
 │                    # (no FastAPI / Celery imports — keep hexagonal)
-├── frontend/        # TuneLab web UI (React + Vite + Tailwind) — proxies /api + /ws;
-│                    # built and deployed separately (own Dockerfile + compose)
 ├── tests/           # unit + integration
 ├── examples/        # Standalone client scripts (Phase 8)
 ├── docs/            # Architecture, ADRs, standards, prompt templates
@@ -479,12 +382,6 @@ Drop `per_device_train_batch_size`, raise `gradient_accumulation_steps`, or shor
 
 **OpenRouter returns 401**
 Double-check `OPENROUTER_API_KEY` in `.env`, then `docker compose restart api worker`.
-
-**"MLflow run" link is unreachable (e.g. `mlflow:5000` won't resolve in the browser)**
-The clickable link is built from `MLFLOW_PUBLIC_URL` (default `http://localhost:5000`), not
-the in-network tracking URI. Set it to whatever base your browser can reach (handy behind an
-SSH tunnel), then `docker compose restart api`. Note: on macOS port 5000 is taken by AirPlay
-Receiver — disable it or tunnel a different local port.
 
 ---
 

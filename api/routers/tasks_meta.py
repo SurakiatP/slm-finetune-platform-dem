@@ -17,9 +17,7 @@ from api.schemas.data_formats import (
     ToolCallingSample,
 )
 from api.schemas.enums import TaskType
-from api.schemas.tasks_meta import BaseModelInfo, SdgPipelineModels, TaskTypeInfo
-from api.services.base_model_catalog import get_ollama_base_tag
-from ai_engine.data_gen import models as llm_models
+from api.schemas.tasks_meta import BaseModelInfo, TaskTypeInfo
 
 # ---- Tasks ----------------------------------------------------------------
 
@@ -95,9 +93,7 @@ async def get_task_example(task_type: TaskType) -> dict[str, object]:
 base_models_router = APIRouter()
 
 
-# Note: `ollama_tag` is filled below from `base_model_catalog._BASE_TO_OLLAMA_TAG`
-# so the mapping has a single source of truth.
-_RAW_BASE_MODELS: list[BaseModelInfo] = [
+SUPPORTED_BASE_MODELS: list[BaseModelInfo] = [
     BaseModelInfo(
         id="unsloth/Llama-3.2-1B-Instruct-bnb-4bit",
         display_name="Llama 3.2 1B Instruct (4-bit)",
@@ -157,54 +153,6 @@ _RAW_BASE_MODELS: list[BaseModelInfo] = [
         license="gemma",
         notes="Good middle-ground in size; shorter native context window than Llama/Qwen.",
     ),
-    # ---- Qwen3 family (newer generation — thinking-mode capable) ----------
-    BaseModelInfo(
-        id="unsloth/Qwen3-0.6B-unsloth-bnb-4bit",
-        display_name="Qwen3 0.6B Instruct (4-bit)",
-        family="qwen",
-        params_billions=0.75,
-        context_length=32768,
-        recommended_max_seq_length=2048,
-        license="apache-2.0",
-        notes="Newer Qwen generation; thinking-mode capable. Smallest Qwen3 variant — drop-in upgrade for Qwen2.5-0.5B.",
-    ),
-    BaseModelInfo(
-        id="unsloth/Qwen3-1.7B-unsloth-bnb-4bit",
-        display_name="Qwen3 1.7B Instruct (4-bit)",
-        family="qwen",
-        params_billions=2.03,
-        context_length=32768,
-        recommended_max_seq_length=2048,
-        license="apache-2.0",
-        notes="Drop-in upgrade for Qwen2.5-1.5B. Thinking-mode capable; strong general-purpose at sub-2B size.",
-    ),
-    # ---- SmolLM (HuggingFace native, fine-tune-optimized) -----------------
-    BaseModelInfo(
-        id="unsloth/SmolLM2-1.7B-Instruct-bnb-4bit",
-        display_name="SmolLM2 1.7B Instruct (4-bit)",
-        family="smollm",
-        params_billions=1.71,
-        context_length=8192,
-        recommended_max_seq_length=2048,
-        license="apache-2.0",
-        notes="HuggingFace TB native; trained on 11T tokens. Optimized for fine-tuning per Distil Labs benchmark. Apache 2.0.",
-    ),
-    # ---- TinyLlama (smallest serious chat) --------------------------------
-    BaseModelInfo(
-        id="unsloth/tinyllama-chat-bnb-4bit",
-        display_name="TinyLlama 1.1B Chat (4-bit)",
-        family="llama",
-        params_billions=1.10,
-        context_length=2048,
-        recommended_max_seq_length=2048,
-        license="apache-2.0",
-        notes="Smallest VRAM footprint (~600MB 4-bit). Best for edge/IoT prototyping. Older Llama-2 architecture (2023) — capable but less polished than Llama 3.2.",
-    ),
-]
-
-SUPPORTED_BASE_MODELS: list[BaseModelInfo] = [
-    bm.model_copy(update={"ollama_tag": get_ollama_base_tag(bm.id)})
-    for bm in _RAW_BASE_MODELS
 ]
 
 
@@ -217,27 +165,4 @@ async def list_base_models() -> list[BaseModelInfo]:
     return SUPPORTED_BASE_MODELS
 
 
-# ---- SDG pipeline models --------------------------------------------------
-
-sdg_pipeline_router = APIRouter()
-
-
-@sdg_pipeline_router.get(
-    "",
-    response_model=SdgPipelineModels,
-    summary="Get the fixed SDG pipeline model config",
-)
-async def get_sdg_pipeline_models() -> SdgPipelineModels:
-    return SdgPipelineModels(
-        generator=llm_models.GENERATOR,
-        judge=llm_models.JUDGE,
-        diversity_rules=llm_models.DIVERSITY_RULES,
-    )
-
-
-__all__ = [
-    "tasks_router",
-    "base_models_router",
-    "sdg_pipeline_router",
-    "SUPPORTED_BASE_MODELS",
-]
+__all__ = ["tasks_router", "base_models_router", "SUPPORTED_BASE_MODELS"]
