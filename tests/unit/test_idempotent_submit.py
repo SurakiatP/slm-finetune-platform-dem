@@ -380,3 +380,119 @@ class TestIdempotencyKeyDoesNotCrossEndpoints:
         replayed = await idempotency.replay(req, USER_A, {"totally": "different"})
 
         assert replayed is not None
+
+
+# =============================================================================
+# 7. DEF-030 — two tabs clicking at the same instant (UAT-NEW-014)
+# =============================================================================
+
+
+class TestConcurrentTrainingSubmit:
+    """`replay()` then `remember()` leaves a gap the whole length of the
+    submit: two identical requests that arrive together both miss `replay()`
+    and both reach the service. `claim()` closes it with an atomic SET NX."""
+
+    @pytest.fixture
+    def app(self, monkeypatch, redis):
+        import asyncio
+
+        from api.core.auth import require_user
+        from api.core.database import get_db
+        from api.main import app
+        from api.routers import trainings as trainings_router
+        from api.schemas.training import TrainingJobAcceptedResponse
+
+        state: dict = {"submitted": 0, "fail_next": False}
+
+        async def _fake_submit(db, body, user=None):  # noqa: ANN001
+            state["submitted"] += 1
+            await asyncio.sleep(0.05)  # hold the claim long enough to overlap
+            if state["fail_next"]:
+                state["fail_next"] = False
+                from fastapi import HTTPException
+
+                raise HTTPException(400, "dataset not ready")
+            return TrainingJobAcceptedResponse(
+                job_id=f"celery-{state['submitted']}",
+                training_id=uuid4(),
+                websocket_url="/ws/jobs/x",
+            )
+
+        async def _noop_ownership(db, project_id, user):  # noqa: ANN001
+            return None
+
+        monkeypatch.setattr(trainings_router, "submit_manual_training_job", _fake_submit)
+        monkeypatch.setattr(trainings_router.ownership, "assert_project_access", _noop_ownership)
+
+        async def _fake_db():
+            yield None
+
+        app.dependency_overrides[get_db] = _fake_db
+        app.dependency_overrides[require_user] = lambda: USER_A
+        yield app, state
+        app.dependency_overrides.clear()
+
+    @staticmethod
+    def _body() -> dict:
+        return {
+            "mode": "manual",
+            "project_id": str(uuid4()),
+            "dataset_id": str(uuid4()),
+            "base_model": "unsloth/Llama-3.2-3B-Instruct-bnb-4bit",
+            "training_name": "uat3-ticket-classifier",
+        }
+
+    async def test_concurrent_identical_submits_create_one_job(self, app) -> None:
+        import asyncio
+
+        import httpx
+
+        asgi, state = app
+        body = self._body()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=asgi), base_url="http://t"
+        ) as client:
+            a, b = await asyncio.gather(
+                client.post("/api/v1/trainings", json=body),
+                client.post("/api/v1/trainings", json=body),
+            )
+
+        assert state["submitted"] == 1, "both tabs reached the service"
+        assert sorted([a.status_code, b.status_code]) == [202, 409]
+        loser = a if a.status_code == 409 else b
+        assert loser.json()["code"] == "conflict"
+
+    async def test_claim_released_on_failure(self, app) -> None:
+        """A failed submit must not lock the user out for 60 s: the retry has
+        to reach validation again, not bounce off a stale in-flight marker."""
+        import httpx
+
+        asgi, state = app
+        body = self._body()
+        state["fail_next"] = True
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=asgi), base_url="http://t"
+        ) as client:
+            first = await client.post("/api/v1/trainings", json=body)
+            second = await client.post("/api/v1/trainings", json=body)
+
+        assert first.status_code == 400
+        assert second.status_code == 202
+        assert state["submitted"] == 2
+
+    async def test_inflight_marker_replays_as_409(self, redis) -> None:
+        assert await idempotency.claim(_request("/api/v1/trainings"), USER_A, BODY) is True
+        assert await idempotency.claim(_request("/api/v1/trainings"), USER_A, BODY) is False
+        replayed = await idempotency.replay(_request("/api/v1/trainings"), USER_A, BODY)
+        assert replayed is not None and replayed.status_code == 409
+
+    async def test_claim_degrades_to_allowed_when_redis_is_down(self, monkeypatch) -> None:
+        class _Broken:
+            async def set(self, *a, **kw):
+                raise ConnectionError("redis is down")
+
+            async def aclose(self):
+                return None
+
+        monkeypatch.setattr(idempotency, "get_redis_client", lambda: _Broken())
+        assert await idempotency.claim(_request(), USER_A, BODY) is True

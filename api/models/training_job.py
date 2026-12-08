@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, false
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, String, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -116,3 +116,17 @@ class TrainingJob(Base, TimestampMixin):
         uselist=False,
         cascade="all, delete-orphan",
     )
+
+
+# DEF-030: backs `_assert_training_name_available` (check-then-insert) so two
+# concurrent submits cannot both get the same name. coalesce() makes NULL
+# owners (anonymous phase-1 rows) one scope, matching the service check.
+# Migration 0018 creates it.
+Index(
+    "uq_training_jobs_owner_name",
+    func.coalesce(TrainingJob.owner_id, ""),
+    TrainingJob.training_name,
+    unique=True,
+    postgresql_where=TrainingJob.training_name.isnot(None),
+    sqlite_where=TrainingJob.training_name.isnot(None),
+)

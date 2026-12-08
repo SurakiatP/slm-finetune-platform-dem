@@ -28,6 +28,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import request_context
@@ -108,6 +109,22 @@ async def _assert_training_name_available(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"training_name '{training_name}' already exists",
         )
+
+
+async def _flush_new_job(db: AsyncSession, training_name: str | None) -> None:
+    """Flush the new TrainingJob row; a concurrent submit that passed
+    `_assert_training_name_available` at the same moment hits
+    `uq_training_jobs_owner_name` here and gets the same 409 (DEF-030)."""
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        if "uq_training_jobs_owner_name" not in str(exc.orig):
+            raise
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"training_name '{training_name}' already exists",
+        ) from exc
 
 
 async def _effective_training_context(db, project, dataset, request, user):
@@ -273,7 +290,7 @@ async def submit_manual_training_job(
         config_json=request.manual_config.model_dump(mode="json"),
     )
     db.add(job_row)
-    await db.flush()  # populate job_row.id
+    await _flush_new_job(db, request.training_name)  # populates job_row.id
 
     # 7. Enqueue Celery task. Local import keeps the API process from
     # eagerly loading worker-only deps (torch, unsloth, minio, ...).
@@ -434,7 +451,7 @@ async def submit_hpo_training_job(
         config_json=request.hpo_config.model_dump(mode="json"),
     )
     db.add(job_row)
-    await db.flush()
+    await _flush_new_job(db, request.training_name)
 
     # 8. Enqueue Celery task. Local import keeps the API process from
     # eagerly loading worker-only deps.
