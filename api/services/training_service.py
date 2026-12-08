@@ -22,6 +22,7 @@ HPO mode goes through `submit_hpo_training_job` (Phase 6 — currently 501).
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from uuid import UUID
 
@@ -109,6 +110,34 @@ async def _assert_training_name_available(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"training_name '{training_name}' already exists",
         )
+
+
+# DEF-031 — provisional until ML re-trains the 40-row UAT set (plan B5 step 4).
+MIN_TOTAL_STEPS = 60
+SMALL_DATASET_ROWS = 200
+SMALL_DATASET_GRAD_ACCUM = 4
+
+
+def scale_manual_defaults(cfg: ManualTrainingConfig, num_samples: int) -> ManualTrainingConfig:
+    """Give small datasets enough optimizer steps (DEF-031).
+
+    Only fields the caller did not send (absent from `cfg.model_fields_set`)
+    change. The defaults (3 epochs, batch 2 x accum 8) leave a 40-row
+    dataset with 9 steps in total, too few for QLoRA to learn anything.
+    """
+    unset = {"num_train_epochs", "gradient_accumulation_steps"} - cfg.model_fields_set
+    if not unset:
+        return cfg
+    update: dict[str, int] = {}
+    accum = cfg.gradient_accumulation_steps
+    if "gradient_accumulation_steps" in unset and num_samples < SMALL_DATASET_ROWS:
+        accum = update["gradient_accumulation_steps"] = SMALL_DATASET_GRAD_ACCUM
+    if "num_train_epochs" in unset:
+        steps_per_epoch = max(1, math.ceil(num_samples / (cfg.per_device_train_batch_size * accum)))
+        update["num_train_epochs"] = min(20, max(3, math.ceil(MIN_TOTAL_STEPS / steps_per_epoch)))
+    # Rebuild through validation so the scaled values count as set: the
+    # worker re-reads config_json and must not scale a second time.
+    return ManualTrainingConfig.model_validate({**cfg.model_dump(), **update})
 
 
 async def _flush_new_job(db: AsyncSession, training_name: str | None) -> None:
@@ -275,7 +304,9 @@ async def submit_manual_training_job(
     # rejected submit never leaves a half-created TrainingJob behind.
     await quota.assert_can_submit(db, bucket=Bucket.GPU, actor_id=request_context.current_user_id())
 
-    # 6. Insert TrainingJob row.
+    # 6. Insert TrainingJob row. config_json stores the scaled values so the
+    # Training Monitor shows what actually ran (DEF-031).
+    manual_config = scale_manual_defaults(request.manual_config, dataset.num_samples or 0)
     job_row = TrainingJob(
         project_id=project.id,
         owner_id=project.owner_id,
@@ -287,7 +318,7 @@ async def submit_manual_training_job(
         training_name=request.training_name,
         auto_export=request.auto_export,
         auto_evaluate=request.auto_evaluate,
-        config_json=request.manual_config.model_dump(mode="json"),
+        config_json=manual_config.model_dump(mode="json"),
     )
     db.add(job_row)
     await _flush_new_job(db, request.training_name)  # populates job_row.id
