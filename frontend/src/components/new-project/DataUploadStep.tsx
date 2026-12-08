@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
-import { Upload, FileText, X, FileCode, Loader2, CheckCircle2, Info, RefreshCw, Wand2 } from "lucide-react";
+import { Upload, FileText, X, FileCode, Loader2, CheckCircle2, Info, RefreshCw, Wand2, AlertTriangle } from "lucide-react";
 import { toErrorDetail, type ProjectFormData } from "@/pages/NewProject";
 import { useTaskExample, useUploadSeedDataset, useGenerateDataset, useSdgPipelineModels, queryKeys } from "@/hooks/queries";
 import { getDataset } from "@/api/endpoints/datasets";
@@ -56,8 +56,11 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
   const [labelsText, setLabelsText] = useState("");
   const [toolsText, setToolsText] = useState("");
   const [toolsFormatError, setToolsFormatError] = useState<string | null>(null);
+  const [fileTypeError, setFileTypeError] = useState<string | null>(null);
 
   const taskType = formData.taskType;
+  // Drag & drop bypasses <input accept>, so handleFiles re-checks the same list.
+  const acceptedExtensions = taskType === "qa" ? [".json", ".jsonl", ".pdf"] : [".json", ".jsonl"];
   const { data: example } = useTaskExample(taskType ?? undefined, !!taskType);
   const { data: pipelineModels } = useSdgPipelineModels();
   const uploadSeed = useUploadSeedDataset();
@@ -83,7 +86,17 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
   const handleFiles = (fileList: FileList | null) => {
     if (!fileList) return;
     const f = fileList.item(0);
-    if (f) setFile(f);
+    if (!f) return;
+    // A new pick starts clean: drop the previous upload's error (DEF-025).
+    uploadSeed.reset();
+    const ext = f.name.includes(".") ? `.${f.name.split(".").pop()!.toLowerCase()}` : "";
+    if (!acceptedExtensions.includes(ext)) {
+      setFile(null);
+      setFileTypeError(t("newProject.data.fileTypeError").replace("{types}", acceptedExtensions.join(", ")));
+      return;
+    }
+    setFileTypeError(null);
+    setFile(f);
   };
 
   const getIcon = (name: string) => {
@@ -267,6 +280,19 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
   );
 
   const seedUploaded = !!formData.seedDatasetId;
+  // Partially broken seed files are accepted but must not pass silently (DEF-025).
+  const uploadResult = uploadSeed.data;
+  const seedWarnings: string[] = [];
+  if (uploadResult?.unparseable_lines?.length) {
+    seedWarnings.push(
+      t("newProject.data.unparseableLines")
+        .replace("{count}", String(uploadResult.unparseable_lines.length))
+        .replace("{lines}", uploadResult.unparseable_lines.join(", ")),
+    );
+  }
+  if (uploadResult?.invalid_rows?.length) {
+    seedWarnings.push(t("newProject.data.invalidRows").replace("{count}", String(uploadResult.invalid_rows.length)));
+  }
   const status = formData.trainingDatasetStatus;
   const generationStarted = !!formData.trainingDatasetId;
 
@@ -312,7 +338,7 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
                 <input
                   ref={inputRef}
                   type="file"
-                  accept={taskType === "qa" ? ".json,.jsonl,.pdf" : ".json,.jsonl"}
+                  accept={acceptedExtensions.join(",")}
                   className="hidden"
                   onChange={(e) => handleFiles(e.target.files)}
                 />
@@ -353,6 +379,9 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
                 </div>
               )}
 
+              {fileTypeError && (
+                <p role="alert" className="text-xs text-destructive">{fileTypeError}</p>
+              )}
               {uploadSeed.isError && <ErrorDetail error={toErrorDetail(uploadSeed.error)} />}
             </>
           )}
@@ -363,6 +392,15 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 {t("newProject.data.seedUploaded")}
               </div>
+
+              {seedWarnings.length > 0 && (
+                <div role="status" className="flex items-start gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/5 p-3 text-xs text-yellow-700 dark:text-yellow-400">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <ul className="space-y-0.5">
+                    {seedWarnings.map((w) => <li key={w}>{w}</li>)}
+                  </ul>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>

@@ -342,6 +342,9 @@ export interface SeedUploadResponse {
   task_type: TaskType
   num_samples: number
   invalid_rows: number[]
+  /** 1-based JSONL line numbers that were not JSON objects and were skipped
+   *  (DEF-025). Optional until the Engine ships the field. */
+  unparseable_lines?: number[]
   format_detection: FormatDetectionReport
   pdf_uri: string | null
 }

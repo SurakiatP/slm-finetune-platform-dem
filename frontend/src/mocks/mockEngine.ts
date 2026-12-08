@@ -1289,6 +1289,7 @@ const routes: Route[] = [
         task_type: taskType,
         num_samples: numSamples,
         invalid_rows: [],
+        unparseable_lines: [],
         format_detection: {
           ran: true,
           model_used: SDG_PIPELINE_MODELS.generator,
