@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.core import request_context
 from api.core.auth import CurrentUser
 from api.core.config import get_settings
+from api.core.exceptions import ReasonHTTPException
 from api.models.project import Project
 from api.models.training_job import TrainingJob
 from api.routers.tasks_meta import SUPPORTED_BASE_MODELS
@@ -242,7 +243,8 @@ async def submit_manual_training_job(
     # it (including an orphan whose owner_id still matches), 403 otherwise.
     dataset = await ownership.assert_dataset_access(db, request.dataset_id, user)
     if dataset.task_type != project.task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Dataset task_type ({dataset.task_type.value}) does not match "
@@ -250,7 +252,8 @@ async def submit_manual_training_job(
             ),
         )
     if not dataset.storage_uri or dataset.num_samples == 0:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="dataset_not_ready",
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Dataset {dataset.id} is not ready (no rows persisted yet). "
@@ -386,7 +389,8 @@ async def submit_hpo_training_job(
     # allowed by user decision (G3) — see submit_manual_training_job above.
     dataset = await ownership.assert_dataset_access(db, request.dataset_id, user)
     if dataset.task_type != project.task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Dataset task_type ({dataset.task_type.value}) does not match "
@@ -394,7 +398,8 @@ async def submit_hpo_training_job(
             ),
         )
     if not dataset.storage_uri or dataset.num_samples == 0:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="dataset_not_ready",
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Dataset {dataset.id} is not ready (no rows persisted yet). "

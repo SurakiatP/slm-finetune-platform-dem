@@ -70,6 +70,35 @@ Dedupe is best-effort: if Redis is unavailable the request proceeds normally
 rather than failing, since losing dedupe is strictly better than losing a
 submission.
 
+`POST /trainings` also closes the gap while the first request is still being
+served (DEF-030): two identical requests that arrive at the same moment (two
+tabs, a double click) let exactly one through; the other gets `409`
+`{"detail": "คำขอเดียวกันกำลังดำเนินการอยู่", "code": "conflict"}`. A failed
+submit frees the key at once, so a retry is not blocked. Behind that, the
+database refuses a second training with the same `training_name` for the same
+owner (migration 0018), and that collision is the usual
+`409 training_name '<name>' already exists`.
+
+## Error reason codes
+
+Some errors carry a stable code in `extra.reason`, next to the English
+`detail`, so a client can show its own text (the self-hosted frontend shows
+Thai, DEF-001). `detail` is unchanged; treat an unknown or missing `reason` as
+"show `detail`".
+
+| `extra.reason` | Status | Raised by |
+|---|---|---|
+| `seed_unparseable` | 400 | `POST /datasets/upload-seed`, `POST /datasets/upload` — no line of the file is a JSON object |
+| `task_type_mismatch` | 400 | upload (project vs declared task type), `POST /trainings`, `POST /evaluations` |
+| `dataset_not_ready` | 409 | `POST /trainings` — the dataset has no rows yet |
+| `tool_definitions_invalid` | 422 | `POST /datasets/generate` — `tool_calling_config.tool_definitions` failed validation (`extra.errors` still lists each field) |
+
+A skipped auto-evaluate stage carries `auto_pipeline.evaluate.reason_code`
+next to `skip_reason`: `evaluate_not_requested`, `export_failed`,
+`no_holdout_dataset`, `template_test_missing`, `holdout_deleted`,
+`holdout_empty`, `model_tag_missing`, `evaluation_cancelled`. It is `null`
+whenever the stage is not skipped.
+
 Template-backed `POST /projects` is different: it requires a real user and an
 `Idempotency-Key`, backed by a durable Postgres unique constraint. The same key
 and payload replay the original `201` even after project deletion; a changed

@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
 import { StageBadge } from "./StageBadge";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { skipReasonText } from "@/lib/reasonText";
 import type { StepperStatus } from "./deriveStages";
 import type { Training } from "@/api/types";
 
@@ -70,7 +71,7 @@ export function ExportEvalStageCard({ training }: { training: Training | null })
         <StageBadge status={evalStatus} label={t(`pipelineHub.autoStatus.${pipeline.evaluate.status}`)} />
       </div>
       {pipeline.evaluate.status === "skipped" && pipeline.evaluate.skip_reason && (
-        <p className="text-xs text-muted-foreground">{pipeline.evaluate.skip_reason}</p>
+        <p className="text-xs text-muted-foreground">{skipReasonText(t, pipeline.evaluate.reason_code, pipeline.evaluate.skip_reason)}</p>
       )}
       {pipeline.evaluate.status === "failed" && pipeline.evaluate.error && (
         <ErrorDetail error={{ detail: pipeline.evaluate.error }} />

@@ -48,6 +48,7 @@ from ai_engine.data_gen.constants import MAX_SEED_PDF_BYTES
 from ai_engine.data_gen.usage import STAGE_FORMAT_DETECTION
 from api.core.auth import CurrentUser
 from api.core.config import get_settings
+from api.core.exceptions import ReasonHTTPException
 from api.models.dataset import Dataset
 from api.models.evaluation_run import EvaluationRun
 from api.models.project import Project
@@ -426,7 +427,8 @@ async def upload_seed_dataset(
     settings = get_settings()
     project = await ownership.assert_project_access(db, project_id, user)
     if project.task_type != task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Project task_type is {project.task_type.value} but upload "
@@ -481,7 +483,8 @@ async def upload_dataset(
     settings = get_settings()
     project = await ownership.assert_project_access(db, project_id, user)
     if project.task_type != task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Project task_type is {project.task_type.value} but upload "
@@ -613,7 +616,8 @@ async def _read_and_parse_jsonl_upload(file: UploadFile) -> tuple[list[dict], li
         )
     candidates, unparseable_lines = _parse_seed_bytes(raw)
     if not candidates:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="seed_unparseable",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no parseable rows in seed file",
         )
