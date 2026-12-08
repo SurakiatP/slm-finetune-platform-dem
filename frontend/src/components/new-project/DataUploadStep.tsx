@@ -13,6 +13,7 @@ import { useTaskExample, useUploadSeedDataset, useGenerateDataset, useSdgPipelin
 import { getDataset } from "@/api/endpoints/datasets";
 import type { JobStatus, ToolDefinition } from "@/api/types";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { normalizeToolDefinitions, type ToolDefinitionsResult } from "@/lib/toolDefinitions";
 
 const fileIcons: Record<string, React.ElementType> = {
   json: FileCode,
@@ -32,6 +33,9 @@ const toolsPlaceholder = `[
     "parameters": {"celsius": {"type": "integer", "required": true}}
   }
 ]`;
+
+// One-line shape reminder shown under the editor (code sample, not prose).
+const toolsExample = `{"name": "get_order_status", "description": "Look up an order", "parameters": {"order_id": {"type": "string", "required": true}}}`;
 
 type SdgMode = "with_seed" | "description_only";
 
@@ -151,20 +155,29 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
   const parseLabels = (): string[] =>
     [...new Set(labelsText.split(",").map((l) => l.trim()).filter(Boolean))];
 
-  const parseTools = (): ToolDefinition[] | null => {
+  // Same rules as the Engine's ToolDefinition schema (DEF-026); null = empty
+  // or not JSON at all (the Format button reports syntax errors).
+  const checkTools = (): ToolDefinitionsResult | null => {
     if (!toolsText.trim()) return null;
     try {
-      const parsed = JSON.parse(toolsText) as unknown;
-      if (!Array.isArray(parsed) || parsed.length === 0) return null;
-      const tools = parsed as ToolDefinition[];
-      const names = tools.map((tool) => tool.name);
-      if (names.some((n) => typeof n !== "string" || !n.trim())) return null;
-      if (new Set(names).size !== names.length) return null;
-      return tools;
+      return normalizeToolDefinitions(JSON.parse(toolsText) as unknown);
     } catch {
       return null;
     }
   };
+
+  const parseTools = (): ToolDefinition[] | null => {
+    const result = checkTools();
+    return result && "tools" in result ? result.tools : null;
+  };
+
+  const toolsIssue = (() => {
+    const result = checkTools();
+    if (!result || "tools" in result) return null;
+    return t(result.errorKey)
+      .replace("{n}", String(result.index + 1))
+      .replace("{param}", result.param ?? "");
+  })();
 
   // Pretty-print the tool definitions JSON. Tolerates the common copy-paste
   // failure where line wrapping injects raw newlines/tabs inside string
@@ -172,7 +185,13 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
   // single space before parsing — then re-indents the result.
   const formatToolsJson = () => {
     if (!toolsText.trim()) return;
-    const tryParse = (s: string) => JSON.parse(s) as unknown;
+    // Valid definitions are rewritten in the Engine's own shape (e.g. a JSON
+    // Schema `parameters` block becomes {name: {type, required}}).
+    const tryParse = (s: string) => {
+      const parsed = JSON.parse(s) as unknown;
+      const normalized = normalizeToolDefinitions(parsed);
+      return "tools" in normalized ? normalized.tools : parsed;
+    };
     try {
       setToolsText(JSON.stringify(tryParse(toolsText), null, 2));
       setToolsFormatError(null);
@@ -493,8 +512,9 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
 
           {taskType === "tool_calling" && (
             <div className="space-y-2">
-              <Label className="text-xs">{t("sdgNoSeed.toolsLabel")}</Label>
+              <Label htmlFor="sdg-tools-json" className="text-xs">{t("sdgNoSeed.toolsLabel")}</Label>
               <Textarea
+                id="sdg-tools-json"
                 value={toolsText}
                 onChange={(e) => setToolsText(e.target.value)}
                 placeholder={toolsPlaceholder}
@@ -512,9 +532,13 @@ export function DataUploadStep({ formData, updateForm, projectId }: DataUploadSt
                   {t("sdgNoSeed.formatJson")}
                 </Button>
               </div>
-              {toolsFormatError && (
+              <p className="text-[10px] text-muted-foreground">
+                {t("sdgNoSeed.toolsExampleLabel")}{" "}
+                <code className="font-mono">{toolsExample}</code>
+              </p>
+              {(toolsFormatError ?? toolsIssue) && (
                 <p role="alert" className="text-xs text-destructive">
-                  {toolsFormatError}
+                  {toolsFormatError ?? toolsIssue}
                 </p>
               )}
             </div>

@@ -66,3 +66,25 @@ it('warns about skipped unreadable lines and invalid rows after upload', () => {
   expect(screen.getByText('ข้าม 2 บรรทัดที่อ่านไม่ได้ (บรรทัด 2, 5)')).toBeInTheDocument()
   expect(screen.getByText(/3 แถวไม่ผ่านการตรวจรูปแบบ/)).toBeInTheDocument()
 })
+
+function openToolsEditor() {
+  mount({ taskType: 'tool_calling' })
+  fireEvent.mouseDown(screen.getByRole('tab', { name: 'ไม่มี seed (อธิบาย task)' }), { button: 0, ctrlKey: false })
+  return screen.getByLabelText('นิยามเครื่องมือ (JSON)')
+}
+
+it('points at the tool and field the server would reject', () => {
+  const editor = openToolsEditor()
+  fireEvent.change(editor, { target: { value: '[{"name":"get_order_status","description":"","parameters":{}}]' } })
+  expect(screen.getByText('เครื่องมือลำดับที่ 1: description ต้องไม่ว่าง')).toBeInTheDocument()
+})
+
+it('accepts a JSON Schema parameters block and normalises it on Format JSON', () => {
+  const editor = openToolsEditor()
+  fireEvent.change(editor, {
+    target: { value: '[{"name":"get_order_status","description":"Look up","parameters":{"type":"object","properties":{"order_id":{"type":"string"}},"required":["order_id"]}}]' },
+  })
+  expect(screen.queryByText(/เครื่องมือลำดับที่/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'จัดรูปแบบ JSON' }))
+  expect((editor as HTMLTextAreaElement).value).toContain('"required": true')
+})
