@@ -22,6 +22,7 @@ const config: Record<StepperStatus, StageBadgeConfig> = {
     className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
   },
   failed: { icon: XCircle, className: "border-destructive/30 bg-destructive/10 text-destructive" },
+  cancelled: { icon: Ban, className: "border-border bg-muted text-muted-foreground" },
   skipped: { icon: Ban, className: "border-border bg-muted text-muted-foreground" },
 };
 

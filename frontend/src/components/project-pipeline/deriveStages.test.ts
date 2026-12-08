@@ -24,3 +24,10 @@ it('computeStages smoke: completed dataset + completed training', () => {
   expect(stages.sdg).toBe('completed')
   expect(stages.training).toBe('completed')
 })
+
+it('computeStages maps cancelled SDG and cancelled training to "cancelled", not "failed"', () => {
+  expect(computeStages(null, ds('cancelled'), null).sdg).toBe('cancelled')
+  const stages = computeStages(null, ds('completed'), tr('t', 'cancelled', '2026-12-07T10:00:00Z'))
+  expect(stages.training).toBe('cancelled')
+  expect(computeStages(null, ds('failed'), null).sdg).toBe('failed')
+})

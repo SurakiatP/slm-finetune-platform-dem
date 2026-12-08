@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, PlayCircle, Sparkles } from "lucide-react";
+import { Loader2, PlayCircle, RotateCcw, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/engine/StatusBadge";
@@ -41,6 +41,16 @@ export function TrainingStageCard({ projectId, currentDataset, currentTraining }
     toast({ title: t("pipelineHub.trainingStarted") });
   };
 
+  const dialog = currentDataset && (
+    <TrainingCreateDialog
+      projectId={projectId}
+      datasetId={currentDataset.id}
+      open={dialogOpen}
+      onOpenChange={setDialogOpen}
+      onStarted={handleStarted}
+    />
+  );
+
   if (!currentTraining) {
     return (
       <div className="flex flex-col items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -51,20 +61,15 @@ export function TrainingStageCard({ projectId, currentDataset, currentTraining }
         <Button size="sm" className="gap-2 shrink-0" onClick={() => setDialogOpen(true)}>
           <Sparkles className="h-3.5 w-3.5" /> {t("pipelineHub.startTraining")}
         </Button>
-        {currentDataset && (
-          <TrainingCreateDialog
-            projectId={projectId}
-            datasetId={currentDataset.id}
-            open={dialogOpen}
-            onOpenChange={setDialogOpen}
-            onStarted={handleStarted}
-          />
-        )}
+        {dialog}
       </div>
     );
   }
 
   const terminal = isTerminalStatus(currentTraining.status);
+  // DEF-027: a cancelled/failed run must not strand the project — offer a
+  // restart; a completed run can be trained again (e.g. a 2nd HPO round).
+  const unsuccessful = currentTraining.status === "cancelled" || currentTraining.status === "failed";
 
   return (
     <div className="space-y-2 rounded-lg border border-border p-4">
@@ -85,11 +90,30 @@ export function TrainingStageCard({ projectId, currentDataset, currentTraining }
           </>
         )}
       </p>
-      <Button variant="link" size="sm" className="h-auto p-0 gap-1" asChild>
-        <Link to={`/projects/${projectId}/training`}>
-          <PlayCircle className="h-3.5 w-3.5" /> {t("pipelineHub.viewTrainingMonitor")}
-        </Link>
-      </Button>
+      {unsuccessful && (
+        <p className="text-xs text-muted-foreground">
+          {t(currentTraining.status === "cancelled" ? "pipelineHub.trainingCancelledHint" : "pipelineHub.trainingFailedHint")}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="link" size="sm" className="h-auto p-0 gap-1" asChild>
+          <Link to={`/projects/${projectId}/training`}>
+            <PlayCircle className="h-3.5 w-3.5" /> {t("pipelineHub.viewTrainingMonitor")}
+          </Link>
+        </Button>
+        {terminal && (
+          <Button
+            size="sm"
+            variant={unsuccessful ? "default" : "outline"}
+            className="gap-2"
+            onClick={() => setDialogOpen(true)}
+          >
+            {unsuccessful ? <RotateCcw className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {t(unsuccessful ? "pipelineHub.restartTraining" : "pipelineHub.trainAgain")}
+          </Button>
+        )}
+      </div>
+      {dialog}
     </div>
   );
 }

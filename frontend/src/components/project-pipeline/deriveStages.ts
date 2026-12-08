@@ -13,8 +13,9 @@ import type { AutoPipelineStepStatus, Dataset, Training } from "@/api/types";
 
 /** Status for one node in the top-level stage stepper. `skipped` is its own
  *  visual state (not `completed`) so an auto_evaluate step that ran with no
- *  holdout dataset doesn't read as "evaluation happened". */
-export type StepperStatus = "pending" | "active" | "completed" | "failed" | "skipped";
+ *  holdout dataset doesn't read as "evaluation happened"; `cancelled` is its
+ *  own state (not `failed`) so a user's own cancel doesn't read as an error. */
+export type StepperStatus = "pending" | "active" | "completed" | "failed" | "cancelled" | "skipped";
 
 export interface PipelineStages {
   seed: StepperStatus;
@@ -91,14 +92,14 @@ export function computeStages(
   if (currentDataset) {
     if (currentDataset.status === "completed") sdg = "completed";
     else if (currentDataset.status === "running" || currentDataset.status === "pending") sdg = "active";
-    else sdg = "failed"; // failed | cancelled
+    else sdg = currentDataset.status === "cancelled" ? "cancelled" : "failed";
   }
 
   let training: StepperStatus = "pending";
   if (currentTraining) {
     if (currentTraining.status === "completed") training = "completed";
     else if (currentTraining.status === "running" || currentTraining.status === "pending") training = "active";
-    else training = "failed"; // failed | cancelled
+    else training = currentTraining.status === "cancelled" ? "cancelled" : "failed";
   }
 
   let exportStage: StepperStatus = "pending";

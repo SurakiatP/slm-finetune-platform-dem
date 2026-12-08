@@ -1,9 +1,13 @@
-import { Sparkles } from "lucide-react";
+import { useState } from "react";
+import { RotateCcw, Sparkles } from "lucide-react";
 
-import { ErrorDetail } from "@/components/engine/ErrorDetail";
+import { Button } from "@/components/ui/button";
 import { SdgJobCard } from "@/components/dataset/SdgJobCard";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { Dataset } from "@/api/types";
+import { buildRegenerateRequest } from "./regenerateRequest";
+import { SdgRegenerateDialog } from "./SdgRegenerateDialog";
+import { StageBadge } from "./StageBadge";
 
 /** SDG stage detail: delegates the running/failed states to the existing
  *  `SdgJobCard` (already wired to `useJobProgress` for live phase/sample
@@ -13,6 +17,7 @@ import type { Dataset } from "@/api/types";
  *  failed). */
 export function SdgStageCard({ currentDataset }: { currentDataset: Dataset | null }) {
   const { t } = useLanguage();
+  const [regenOpen, setRegenOpen] = useState(false);
 
   if (!currentDataset) {
     return (
@@ -28,10 +33,27 @@ export function SdgStageCard({ currentDataset }: { currentDataset: Dataset | nul
   }
 
   if (currentDataset.status === "cancelled") {
+    // A user's own cancel is not an error (DEF-029): neutral badge, plus a
+    // one-click retry with the same inputs (DEF-027).
+    const canRegenerate =
+      buildRegenerateRequest(currentDataset, { numSamples: 1, holdoutSize: 0, datasetName: "" }) !== null;
     return (
-      <ErrorDetail
-        error={{ detail: t("pipelineHub.sdgCancelled") }}
-      />
+      <div className="flex flex-col items-start gap-3 rounded-lg border border-border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <StageBadge status="cancelled" label={t("pipelineHub.status.cancelled")} />
+          <p className="text-xs text-muted-foreground">
+            {t("pipelineHub.sdgCancelled")} {!canRegenerate && t("pipelineHub.regenerateUnavailable")}
+          </p>
+        </div>
+        {canRegenerate && (
+          <>
+            <Button size="sm" className="gap-2 shrink-0" onClick={() => setRegenOpen(true)}>
+              <RotateCcw className="h-3.5 w-3.5" /> {t("pipelineHub.regenerateData")}
+            </Button>
+            <SdgRegenerateDialog dataset={currentDataset} open={regenOpen} onOpenChange={setRegenOpen} />
+          </>
+        )}
+      </div>
     );
   }
 

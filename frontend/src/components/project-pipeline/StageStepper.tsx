@@ -8,6 +8,7 @@ const nodeConfig: Record<StepperStatus, { icon: typeof Circle; className: string
   active: { icon: Loader2, className: "text-primary bg-primary/10", line: "bg-border" },
   completed: { icon: CheckCircle2, className: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10", line: "bg-emerald-500/60" },
   failed: { icon: XCircle, className: "text-destructive bg-destructive/10", line: "bg-border" },
+  cancelled: { icon: Ban, className: "text-muted-foreground bg-secondary", line: "bg-border" },
   skipped: { icon: Ban, className: "text-muted-foreground bg-secondary", line: "bg-border" },
 };
 
