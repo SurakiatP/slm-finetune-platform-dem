@@ -404,7 +404,7 @@ class TestConcurrentTrainingSubmit:
 
         state: dict = {"submitted": 0, "fail_next": False}
 
-        async def _fake_submit(db, body, user=None):  # noqa: ANN001
+        async def _fake_submit(db, body, user=None):
             state["submitted"] += 1
             await asyncio.sleep(0.05)  # hold the claim long enough to overlap
             if state["fail_next"]:
@@ -418,7 +418,7 @@ class TestConcurrentTrainingSubmit:
                 websocket_url="/ws/jobs/x",
             )
 
-        async def _noop_ownership(db, project_id, user):  # noqa: ANN001
+        async def _noop_ownership(db, project_id, user):
             return None
 
         monkeypatch.setattr(trainings_router, "submit_manual_training_job", _fake_submit)

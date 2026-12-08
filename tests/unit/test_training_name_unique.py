@@ -30,7 +30,7 @@ MIGRATION = (
 
 
 @compiles(JSONB, "sqlite")
-def _compile_jsonb_sqlite(element, compiler, **kw):  # noqa: ANN001, ANN003
+def _compile_jsonb_sqlite(element, compiler, **kw):
     return "JSON"
 
 

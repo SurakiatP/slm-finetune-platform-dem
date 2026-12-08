@@ -180,7 +180,7 @@ async def claim(request: Request, user: CurrentUser | None, body: Any) -> bool:
     redis = get_redis_client()
     try:
         return bool(await redis.set(_key_for(request, user, body), INFLIGHT, nx=True, ex=TTL_SECONDS))
-    except Exception:  # noqa: BLE001 — see the matching note in `replay`
+    except Exception:  # see the matching note in `replay`
         log.warning("idempotency: claim failed, degrading to no dedupe", exc_info=True)
         return True
     finally:
@@ -195,7 +195,7 @@ async def release(request: Request, user: CurrentUser | None, body: Any) -> None
     try:
         if await redis.get(key) == INFLIGHT:
             await redis.delete(key)
-    except Exception:  # noqa: BLE001 — see the matching note in `replay`
+    except Exception:  # see the matching note in `replay`
         log.warning("idempotency: release failed; marker expires with the window", exc_info=True)
     finally:
         await redis.aclose()
