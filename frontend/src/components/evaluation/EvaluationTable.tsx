@@ -73,8 +73,8 @@ export function EvaluationTable({
               <TableHead>{t("eval.status")}</TableHead>
               <TableHead>{t("eval.dataset")}</TableHead>
               <TableHead>{t("eval.llmJudge")}</TableHead>
-              <TableHead>Created</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t("common.created")}</TableHead>
+              <TableHead className="text-right">{t("common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

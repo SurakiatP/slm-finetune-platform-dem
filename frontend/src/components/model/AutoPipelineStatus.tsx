@@ -28,10 +28,11 @@ const STEP_CONFIG: Record<AutoPipelineStepStatus, { icon: LucideIcon; spin?: boo
 
 function StepStatusBadge({ status }: { status: AutoPipelineStepStatus }) {
   const { icon: Icon, spin, className } = STEP_CONFIG[status];
+  const { t } = useLanguage();
   return (
-    <Badge variant="outline" className={cn("gap-1 capitalize", className)}>
+    <Badge variant="outline" className={cn("gap-1", className)}>
       <Icon className={cn("h-3 w-3", spin && "animate-spin")} aria-hidden />
-      {status}
+      {t(`pipelineHub.autoStatus.${status}`)}
     </Badge>
   );
 }

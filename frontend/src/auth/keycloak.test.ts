@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const client = vi.hoisted(() => ({
   init: vi.fn(), updateToken: vi.fn(), login: vi.fn(), register: vi.fn(), accountManagement: vi.fn(), clearToken: vi.fn(),
+  createAccountUrl: vi.fn(() => 'https://auth.example/realms/tunelab/account?referrer=tunelab-web'),
   authenticated: false, token: undefined as string | undefined,
   tokenParsed: undefined as Record<string, unknown> | undefined,
 }))
@@ -10,6 +11,18 @@ beforeEach(() => {
   client.authenticated = false; client.token = undefined; client.tokenParsed = undefined
   client.init.mockResolvedValue(false); client.updateToken.mockResolvedValue(false)
   client.clearToken.mockImplementation(() => { client.authenticated = false; client.token = undefined; client.tokenParsed = undefined })
+})
+describe('account console', () => {
+  it('opens the account console in the UI language (DEF-001)', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', href: 'https://app.example/settings', assign })
+    const auth = await import('./keycloak')
+    await auth.manageAccount('th')
+    const url = new URL(assign.mock.calls[0][0] as string)
+    expect(url.searchParams.get('kc_locale')).toBe('th')
+    expect(url.searchParams.get('referrer')).toBe('tunelab-web')
+    vi.unstubAllGlobals()
+  })
 })
 describe('OIDC session boundary', () => {
   it('initializes once with PKCE and does not issue password grants', async () => {

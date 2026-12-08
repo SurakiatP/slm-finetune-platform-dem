@@ -103,7 +103,12 @@ export async function signOut() {
   window.location.assign(url)
 }
 
-export async function manageAccount() {
+/** Opens the Keycloak account console. `kc_locale` asks Keycloak to render it
+ *  in the app's language (DEF-001); a locale the server has no messages for
+ *  falls back to the realm default. */
+export async function manageAccount(locale?: string) {
   await initAuth()
-  await keycloak.accountManagement()
+  const url = new URL(keycloak.createAccountUrl({ redirectUri: window.location.href }))
+  if (locale) url.searchParams.set('kc_locale', locale)
+  window.location.assign(url.toString())
 }

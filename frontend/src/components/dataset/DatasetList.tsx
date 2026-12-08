@@ -75,12 +75,12 @@ export function DatasetList({ projectId }: DatasetListProps) {
         <TableHeader>
           <TableRow>
             <TableHead className="w-8" />
-            <TableHead>Name</TableHead>
-            <TableHead>Source</TableHead>
-            <TableHead>Status</TableHead>
+            <TableHead>{t("common.name")}</TableHead>
+            <TableHead>{t("dataset.source")}</TableHead>
+            <TableHead>{t("common.status")}</TableHead>
             <TableHead className="text-right">{t("dataset.rows")}</TableHead>
-            <TableHead>Created</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead>{t("common.created")}</TableHead>
+            <TableHead className="text-right">{t("common.actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

@@ -23,8 +23,8 @@ describe('AutoPipelineStatus', () => {
       },
     }} />)
 
-    expect(screen.getByText('failed')).toBeInTheDocument()
-    expect(screen.getByText('skipped')).toBeInTheDocument()
+    expect(screen.getByText('pipelineHub.autoStatus.failed')).toBeInTheDocument()
+    expect(screen.getByText('pipelineHub.autoStatus.skipped')).toBeInTheDocument()
     expect(screen.getByText('Export worker failed')).toBeInTheDocument()
     expect(screen.getByText(/No holdout dataset was generated/)).toBeInTheDocument()
   })

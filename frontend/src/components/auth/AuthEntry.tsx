@@ -22,7 +22,7 @@ export function AuthEntry({ mode = 'login' }: { mode?: 'login' | 'signup' | 'rec
     setFailed(false)
     try {
       if (mode === 'signup') await register(destination, language)
-      else if (mode === 'recovery' && user) await manageAccount()
+      else if (mode === 'recovery' && user) await manageAccount(language)
       else await signIn(destination, language)
     } catch { setFailed(true); setBusy(false) }
   }

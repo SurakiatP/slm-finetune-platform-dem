@@ -24,6 +24,10 @@ const RESOURCE_KEYS: Record<string, string> = {
   export: "activity.resource.export",
   evaluation: "activity.resource.evaluation",
   deployment: "activity.resource.deployment",
+  sdg: "activity.resource.sdg",
+  api_key: "activity.resource.apiKey",
+  inference: "activity.resource.inference",
+  job: "activity.resource.job",
 };
 
 const VERB_KEYS: Record<string, string> = {
@@ -38,6 +42,17 @@ const VERB_KEYS: Record<string, string> = {
   failed: "activity.verb.failed",
   upload: "activity.verb.upload",
   generate: "activity.verb.generate",
+  revoke: "activity.verb.revoke",
+  download: "activity.verb.download",
+  download_url: "activity.verb.download",
+  rename: "activity.verb.rename",
+  seed_upload: "activity.verb.seedUpload",
+  preload: "activity.verb.preload",
+  preload_failed: "activity.verb.preloadFailed",
+  stop: "activity.verb.stop",
+  chat_completions: "activity.verb.inference",
+  completions: "activity.verb.inference",
+  orphan_reconciled: "activity.verb.orphanReconciled",
 };
 
 /** Audit trail for one project — actor, action, target — newest first,

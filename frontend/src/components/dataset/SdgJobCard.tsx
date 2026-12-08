@@ -140,10 +140,10 @@ export function SdgJobCard({ dataset }: { dataset: Dataset }) {
         <div className="flex items-center gap-2">
           <span
             className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground"
-            title={progress.socketOpen ? "Live WebSocket connected" : "Polling (socket offline)"}
+            title={progress.socketOpen ? t("sdgJob.socketLiveTitle") : t("sdgJob.socketPollingTitle")}
           >
             <Radio className={progress.socketOpen ? "h-3 w-3 text-emerald-500" : "h-3 w-3 text-yellow-500"} aria-hidden />
-            {progress.socketOpen ? "live" : "connecting"}
+            {progress.socketOpen ? t("sdgJob.live") : t("sdgJob.connecting")}
           </span>
           {sdg && (
             <Badge variant="outline" className="text-[10px] capitalize">
@@ -162,14 +162,14 @@ export function SdgJobCard({ dataset }: { dataset: Dataset }) {
       {progress.completed && (
         <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
           <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" aria-hidden />
-          <span className="text-foreground">Job completed</span>
+          <span className="text-foreground">{t("sdgJob.completed")}</span>
         </div>
       )}
 
       {sdg ? (
         <div className="space-y-2">
           <div className="flex justify-between text-xs">
-            <span className="text-muted-foreground">Samples generated</span>
+            <span className="text-muted-foreground">{t("sdgJob.samplesGenerated")}</span>
             <span className="font-mono text-foreground">
               {generated.toLocaleString()} / {target.toLocaleString()} ({pct}%)
             </span>
@@ -177,15 +177,15 @@ export function SdgJobCard({ dataset }: { dataset: Dataset }) {
           <Progress value={pct} className="h-2" />
           <dl className="grid grid-cols-3 gap-2 text-[11px] font-mono sm:grid-cols-4">
             <div className="rounded-md bg-muted/50 p-2">
-              <dt className="text-muted-foreground">valid</dt>
+              <dt className="text-muted-foreground">{t("sdgJob.valid")}</dt>
               <dd className="mt-0.5 text-emerald-600 dark:text-emerald-400">{sdg.samples_valid.toLocaleString()}</dd>
             </div>
             <div className="rounded-md bg-muted/50 p-2">
-              <dt className="text-muted-foreground">rejected</dt>
+              <dt className="text-muted-foreground">{t("sdgJob.rejected")}</dt>
               <dd className="mt-0.5 text-yellow-600 dark:text-yellow-400">{sdg.samples_rejected.toLocaleString()}</dd>
             </div>
             <div className="rounded-md bg-muted/50 p-2">
-              <dt className="text-muted-foreground">duplicates</dt>
+              <dt className="text-muted-foreground">{t("sdgJob.duplicates")}</dt>
               <dd className="mt-0.5 text-foreground">{sdg.duplicates_removed.toLocaleString()}</dd>
             </div>
           </dl>
@@ -193,7 +193,7 @@ export function SdgJobCard({ dataset }: { dataset: Dataset }) {
       ) : (
         <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-          {dataset.status === "pending" ? "Waiting for a worker to pick up the job…" : "Waiting for progress updates…"}
+          {dataset.status === "pending" ? t("sdgJob.waitingWorker") : t("sdgJob.waitingProgress")}
         </div>
       )}
 

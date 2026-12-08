@@ -27,6 +27,11 @@ const detailTitleColors = {
 export function ModelSelectionStep({ formData, updateForm }: ModelSelectionStepProps) {
   const { data: models, isLoading, isError, error, refetch } = useBaseModels();
   const { t } = useLanguage();
+  // Server notes are English-only; known models have translations (DEF-001).
+  const modelNotes = (id: string, fallback: string) => {
+    const value = t(`baseModelNotes.${id}`);
+    return value === `baseModelNotes.${id}` ? fallback : value;
+  };
   // The wizard always launches a manual run; warn when the dataset is too
   // small for the default config (DEF-031). Template splits carry their size.
   const { data: dataset } = useDataset(formData.trainingDatasetId ?? "", {
@@ -111,7 +116,7 @@ export function ModelSelectionStep({ formData, updateForm }: ModelSelectionStepP
                     <Badge variant="outline" className="text-[9px] px-1.5 py-0">{model.license}</Badge>
                   </div>
                 )}
-                {model.notes && <p className="mt-2.5 text-xs text-muted-foreground">{model.notes}</p>}
+                {model.notes && <p className="mt-2.5 text-xs text-muted-foreground">{modelNotes(model.id, model.notes)}</p>}
               </button>
             );
           })}

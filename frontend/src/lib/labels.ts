@@ -9,6 +9,7 @@
  * `undefined`, without having to special-case the loading state themselves.
  */
 import { useBaseModels, useTaskTypes } from '@/hooks/queries'
+import { useLanguage } from '@/i18n/LanguageContext'
 import type { Dataset, TaskType } from '@/api/types'
 
 /** Static fallback — mirrors src/data/mockData.ts's `taskTypeLabels` for the
@@ -37,8 +38,13 @@ const BASE_MODEL_LABEL_FALLBACK: Record<string, string> = {
  */
 export function useTaskTypeLabel(): (taskType: TaskType | string | null | undefined) => string {
   const { data: taskTypes } = useTaskTypes()
+  const { t } = useLanguage()
   return (taskType) => {
     if (!taskType) return '—'
+    // The Engine's display_name is English-only; the three supported task
+    // types (ADR-005) have their own translations (DEF-001).
+    const translated = t(`taskType.${taskType}`)
+    if (translated !== `taskType.${taskType}`) return translated
     const known = taskTypes?.find((t) => t.task_type === taskType)
     if (known) return known.display_name
     return TASK_TYPE_LABEL_FALLBACK[taskType as TaskType] ?? taskType

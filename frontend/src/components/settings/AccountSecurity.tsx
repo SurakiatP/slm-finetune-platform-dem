@@ -6,14 +6,14 @@ import { useLanguage } from '@/i18n/LanguageContext'
 import { manageAccount } from '@/auth/keycloak'
 
 export function AccountSecurity() {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const openAccount = async () => {
     if (busy) return
     setBusy(true)
     setFailed(false)
-    try { await manageAccount() } catch { setFailed(true); setBusy(false) }
+    try { await manageAccount(language) } catch { setFailed(true); setBusy(false) }
   }
   return <Card>
     <CardHeader><CardTitle className="text-lg flex items-center gap-2"><Shield aria-hidden="true" className="h-5 w-5 text-primary" />{t('security.title')}</CardTitle></CardHeader>

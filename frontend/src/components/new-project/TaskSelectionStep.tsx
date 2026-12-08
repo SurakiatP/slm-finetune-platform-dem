@@ -6,6 +6,7 @@ import type { TaskType } from "@/api/types";
 import { useTaskTypes } from "@/hooks/queries";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { useTaskTypeLabel } from "@/lib/labels";
 
 const taskIcons: Record<TaskType, LucideIcon> = {
   classification: Tag,
@@ -22,6 +23,7 @@ export function TaskSelectionStep({
 }) {
   const { data: taskTypes, isLoading, isError, error, refetch } = useTaskTypes();
   const { t } = useLanguage();
+  const taskTypeLabel = useTaskTypeLabel();
   // Server-provided descriptions are English; prefer a translation when one exists.
   const describe = (taskType: string, fallback: string) => {
     const value = t(`newProject.task.desc.${taskType}`);
@@ -70,7 +72,7 @@ export function TaskSelectionStep({
                   <div className={`p-1.5 rounded-md ${selected ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground"}`}>
                     <Icon className="h-4 w-4" />
                   </div>
-                  <span className="font-semibold text-sm text-foreground">{task.display_name}</span>
+                  <span className="font-semibold text-sm text-foreground">{taskTypeLabel(task.task_type)}</span>
                   {selected && <Badge className="ml-auto text-[10px]">{t("newProject.task.selected")}</Badge>}
                 </div>
                 <p className="text-xs text-muted-foreground mb-2">{describe(task.task_type, task.description)}</p>

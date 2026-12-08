@@ -89,9 +89,9 @@ export function ExportPanel({
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {t("model.exportRunning")}
               {progress.exportProgress && (
-                <span className="capitalize">— {progress.exportProgress.stage}</span>
+                <span>— {t(`exportStage.${progress.exportProgress.stage}`)}</span>
               )}
-              {!progress.socketOpen && <span className="text-[10px]">(reconnecting…)</span>}
+              {!progress.socketOpen && <span className="text-[10px]">({t("model.reconnecting")})</span>}
             </div>
             {progress.exportProgress?.detail && (
               <p className="text-xs text-muted-foreground">{progress.exportProgress.detail}</p>
@@ -159,7 +159,7 @@ export function ExportPanel({
         onOpenChange={setConfirmCancelOpen}
         onConfirm={handleCancel}
         title={t("model.cancelExport")}
-        description="This will stop the in-progress export job."
+        description={t("model.cancelExportDesc")}
         confirmLabel={t("common.confirm")}
         destructive
         loading={cancelMutation.isPending}
