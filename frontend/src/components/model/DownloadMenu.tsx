@@ -10,6 +10,7 @@ import {
 import { useModelDownloadUrl } from "@/hooks/queries";
 import type { ArtifactFormat, ModelArtifact, ModelDownloadFile } from "@/api/types";
 import { useLanguage } from "@/i18n/LanguageContext";
+import { useToast } from "@/hooks/use-toast";
 
 type DownloadKey = "gguf" | "lora" | "readme";
 
@@ -39,7 +40,7 @@ function pickFile(files: ModelDownloadFile[], key: DownloadKey): ModelDownloadFi
 export function DownloadMenu({ model }: { model: ModelArtifact }) {
   const { t } = useLanguage();
   const [pendingKey, setPendingKey] = useState<DownloadKey | null>(null);
-  const [mintError, setMintError] = useState<string | null>(null);
+  const { toast } = useToast();
   const mutation = useModelDownloadUrl();
 
   const hasGguf = Boolean(model.gguf_uri);
@@ -48,7 +49,6 @@ export function DownloadMenu({ model }: { model: ModelArtifact }) {
 
   const handleDownload = (key: DownloadKey, format: ArtifactFormat) => {
     setPendingKey(key);
-    setMintError(null);
     mutation.mutate(
       { id: model.id, format },
       {
@@ -56,7 +56,14 @@ export function DownloadMenu({ model }: { model: ModelArtifact }) {
           const file = pickFile(data.files, key);
           if (file) window.open(file.url, "_blank", "noopener,noreferrer");
         },
-        onError: (err) => setMintError(err instanceof Error ? err.message : "Download failed"),
+        // A toast, not inline text: inline it sat inside the header's button
+        // row and pushed the title out of shape (DEF-032).
+        onError: (err) =>
+          toast({
+            title: t("model.downloadFailed"),
+            description: err instanceof Error ? err.message : undefined,
+            variant: "destructive",
+          }),
         onSettled: () => setPendingKey(null),
       },
     );
@@ -107,7 +114,6 @@ export function DownloadMenu({ model }: { model: ModelArtifact }) {
           {t("model.downloadReadme")}
         </DropdownMenuItem>
       </DropdownMenuContent>
-      {mintError && <p role="alert" className="mt-1 text-xs text-destructive">{mintError}</p>}
     </DropdownMenu>
   );
 }

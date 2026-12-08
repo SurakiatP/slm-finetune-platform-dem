@@ -155,9 +155,9 @@ export default function ModelDetail() {
         <Button variant="ghost" size="icon" asChild>
           <Link to="/models"><ArrowLeft className="h-4 w-4" /></Link>
         </Button>
-        <div className="flex-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold font-mono text-foreground" title={model.id}>{displayName}</h1>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="min-w-0 break-words text-xl font-bold font-mono text-foreground" title={model.id}>{displayName}</h1>
             <QueueBadge queueState={model.queue_state} queuePosition={model.queue_position} />
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
