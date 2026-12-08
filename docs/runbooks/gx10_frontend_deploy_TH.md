@@ -14,8 +14,8 @@
 ```
 เครื่องเรา (Mac)                         gx10
 ─────────────────                       ───────────────────────────────
-1. test / lint / build                  3. git fetch + checkout branch
-2. git push branch          ──────►     4. docker build image ใหม่
+1. test / lint / build                  3. git fetch + checkout dev
+2. PR → merge เข้า dev       ──────►     4. docker build image ใหม่
                                         5. สลับ container slm-frontend
                                         6. ตรวจสอบ (curl + browser)
                                         7. pin image ใน env file
@@ -37,14 +37,22 @@ npm run build     # prebuild จะเช็ค env + i18n ให้ด้วย
 
 ถ้าอะไรไม่ผ่าน **หยุด** แก้ก่อน อย่าอัพของที่พังขึ้นเครื่องจริง
 
-## ขั้นที่ 2 — push branch ขึ้น GitHub
+## ขั้นที่ 2 — merge เข้า `dev` ก่อน
+
+ปกติให้ deploy จาก `dev` เท่านั้น: เปิด PR → review → merge เข้า `dev` แล้วจด SHA
 
 ```bash
-git push origin <ชื่อ-branch>
-git log --oneline -1     # จด commit SHA ไว้ ใช้เทียบบน gx10
+git fetch origin
+git log --oneline -1 origin/dev     # จด commit SHA ไว้ ใช้เทียบบน gx10
 ```
 
-gx10 ดึงโค้ดจาก GitHub ไม่ได้ดึงจากเครื่องเรา ดังนั้นต้อง push ก่อนเสมอ
+gx10 ดึงโค้ดจาก GitHub ไม่ได้ดึงจากเครื่องเรา ดังนั้นโค้ดต้องอยู่บน GitHub ก่อนเสมอ
+
+> **ข้อยกเว้น (เช่น ต้องลองแก้บั๊กบนเครื่องจริงก่อน merge):** deploy จาก feature
+> branch ได้ แต่ checkout ของ gx10 เป็นที่เดียวกับที่ใช้ deploy backend
+> ถ้ามีคนสร้าง container backend ใหม่ระหว่างที่ค้างอยู่บน feature branch จะได้
+> โค้ด backend ที่ยังไม่ผ่าน review ขึ้นไปด้วย — ดังนั้นพอจบขั้นที่ 7 ให้
+> `git checkout dev && git pull --ff-only` บน gx10 **ทันที** (image ที่ build แล้วไม่หาย)
 
 ## ขั้นที่ 3 — เข้า gx10 และดึงโค้ด
 
@@ -81,10 +89,14 @@ git branch --show-current                                   # จดไว้ �
 docker inspect slm-frontend --format '{{.Config.Image}}'    # จด image เดิมไว้ ใช้ตอน rollback
 
 git fetch origin
-git checkout <ชื่อ-branch>
+git checkout dev          # ข้อยกเว้น: ชื่อ feature branch แทน dev
 git pull --ff-only
 git log --oneline -1   # SHA ต้องตรงกับขั้นที่ 2
 ```
+
+> ถ้า `git pull --ff-only` fail แปลว่า branch บน GitHub ถูก force-push
+> ให้รัน `git reset --hard origin/<branch>` ได้ **เฉพาะเมื่อ `git status -sb`
+> ด้านบนไม่มีไฟล์ถูกแก้** (`reset --hard` ทับไฟล์ที่แก้ค้างไว้ทิ้งโดยไม่ถาม)
 
 > **ข้อควรรู้:** การ `git checkout` เปลี่ยนไฟล์ทั้ง repo รวมถึง backend ด้วย
 > แต่ container backend ไม่ restart เอง จึงไม่กระทบระบบที่รันอยู่
@@ -110,12 +122,15 @@ docker build -t slm-frontend:mono-$SHA \
 
 ```bash
 cd ~/slm-finetune-platform-dem/frontend
+SHA=$(git rev-parse --short HEAD)    # คำนวณใหม่ เผื่อ ssh หลุดแล้วตัวแปรจากขั้นที่ 4 หาย
+docker image inspect slm-frontend:mono-$SHA >/dev/null && \
 FRONTEND_IMAGE=slm-frontend:mono-$SHA docker compose \
   --env-file ~/.tunelab-main-auth.env \
   -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
   up -d --no-deps frontend
 ```
 
+- ถ้าขึ้น `No such image` = ยังไม่ได้ build image ของ SHA นี้ กลับไปทำขั้นที่ 4 (container เดิมไม่ถูกแตะ)
 - `--no-deps` = สร้างใหม่เฉพาะ `frontend` ไม่แตะ Keycloak / Postgres
 - `FRONTEND_IMAGE=...` หน้าคำสั่งมีผลแค่คำสั่งนี้ (ขั้นที่ 7 จะทำให้ถาวร)
 
