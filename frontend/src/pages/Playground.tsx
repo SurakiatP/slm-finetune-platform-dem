@@ -11,7 +11,7 @@ import { Columns2, MessageSquare, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChatPanel, type ChatPanelHandle } from "@/components/playground/ChatPanel";
-import { buildTrainingNameMap } from "@/components/model/modelNaming";
+import { buildTagNameMap, buildTrainingNameMap } from "@/components/model/modelNaming";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { useInferenceModels, useModels, useTrainings } from "@/hooks/queries";
 import { displayModelTag } from "@/lib/format";
@@ -69,14 +69,10 @@ export default function Playground() {
   const { data: artifactsPage } = useModels(undefined, { limit: 200 });
   const { data: trainingsPage } = useTrainings({ limit: 200 });
   const trainingNames = useMemo(() => buildTrainingNameMap(trainingsPage?.items), [trainingsPage]);
-  const tagToTrainingName = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const artifact of artifactsPage?.items ?? []) {
-      const trainingName = trainingNames[artifact.training_job_id];
-      if (trainingName && artifact.ollama_model_tag) map[artifact.ollama_model_tag] = trainingName;
-    }
-    return map;
-  }, [artifactsPage, trainingNames]);
+  const tagToTrainingName = useMemo(
+    () => buildTagNameMap(artifactsPage?.items ?? [], trainingNames),
+    [artifactsPage, trainingNames],
+  );
 
   const getModelName = (id: string) => tagToTrainingName[id] ?? displayModelTag(id);
 

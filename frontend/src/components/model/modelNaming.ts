@@ -32,6 +32,19 @@ export function modelDisplayName(
   return trainingNames[model.training_job_id] ?? model.name;
 }
 
+/** Ollama tag → display name for every fine-tuned artifact that has a tag,
+ *  so model pickers never fall back to the raw tag/id (DEF-038). */
+export function buildTagNameMap(
+  artifacts: Pick<ModelArtifact, "training_job_id" | "name" | "ollama_model_tag">[],
+  trainingNames: Record<string, string>,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const artifact of artifacts) {
+    if (artifact.ollama_model_tag) map[artifact.ollama_model_tag] = modelDisplayName(artifact, trainingNames);
+  }
+  return map;
+}
+
 /**
  * Default `training_name` for a run launched without one, derived from the
  * project name so the resulting model is recognisable — instead of the

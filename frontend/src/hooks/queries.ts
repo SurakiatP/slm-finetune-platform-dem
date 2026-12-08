@@ -332,11 +332,12 @@ export function useModels(projectId?: string, page: { limit?: number; offset?: n
   })
 }
 
-export function useModel(id: string, opts: { refetchInterval?: RefetchInterval<ModelArtifact> } = {}) {
+export function useModel(id: string, opts: { refetchInterval?: RefetchInterval<ModelArtifact>; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.model(id),
     queryFn: () => models.getModel(id),
     refetchInterval: opts.refetchInterval,
+    enabled: opts.enabled ?? true,
   })
 }
 

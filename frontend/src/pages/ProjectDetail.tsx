@@ -26,8 +26,12 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { useBaseModelLabel, useTaskTypeLabel } from "@/lib/labels";
-import { isTerminalStatus } from "@/api/types";
+import { isTerminalStatus, type Dataset } from "@/api/types";
 import { deleteProjectCascade } from "@/lib/projectDelete";
+import { buildTrainingNameMap, modelDisplayName } from "@/components/model/modelNaming";
+import { useDatasetNames } from "@/hooks/useDatasetNames";
+
+const EMPTY_DATASETS: Dataset[] = [];
 
 // ProjectActivityTable / ProjectUsageTable are owned by another W3 lane and
 // land under src/components/usage/*. Per the task brief this import may show
@@ -323,6 +327,14 @@ function ProjectEvaluations({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const { data: modelsPage, isLoading: modelsLoading } = useModels(projectId, { limit: 100 });
   const { data: evalsPage, isLoading: evalsLoading } = useEvaluations({ limit: 100 });
+  const { data: trainingsPage } = useTrainings({ project_id: projectId, limit: 100 });
+  const { data: datasetsPage } = useDatasets(projectId, { limit: 100 });
+  // Names, not ids, for models and evaluation datasets — including hold-out
+  // sets that live in another project (DEF-038).
+  const models = modelsPage?.items ?? [];
+  const modelIds = new Set(models.map((m) => m.id));
+  const rows = (evalsPage?.items ?? []).filter((e) => modelIds.has(e.model_artifact_id));
+  const datasetNames = useDatasetNames(rows.map((e) => e.dataset_id), datasetsPage?.items ?? EMPTY_DATASETS);
 
   if (modelsLoading || evalsLoading) {
     return (
@@ -332,10 +344,8 @@ function ProjectEvaluations({ projectId }: { projectId: string }) {
     );
   }
 
-  const models = modelsPage?.items ?? [];
-  const modelIds = new Set(models.map((m) => m.id));
-  const modelNames = Object.fromEntries(models.map((m) => [m.id, m.name]));
-  const rows = (evalsPage?.items ?? []).filter((e) => modelIds.has(e.model_artifact_id));
+  const trainingNames = buildTrainingNameMap(trainingsPage?.items);
+  const modelNames = Object.fromEntries(models.map((m) => [m.id, modelDisplayName(m, trainingNames)]));
 
   if (rows.length === 0) {
     return (
@@ -356,6 +366,7 @@ function ProjectEvaluations({ projectId }: { projectId: string }) {
     <EvaluationTable
       evaluations={rows}
       modelNames={modelNames}
+      datasetNames={datasetNames}
       onRowClick={(evaluation) => navigate(`/models/${evaluation.model_artifact_id}`)}
     />
   );
