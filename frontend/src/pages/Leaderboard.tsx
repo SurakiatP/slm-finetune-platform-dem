@@ -219,11 +219,9 @@ export default function Leaderboard() {
         }
       }
 
-      if (bestPrimaryVal === null && training?.best_metric_value != null) {
-        bestPrimaryVal =
-          training.best_metric_value <= 1 ? training.best_metric_value * 100 : training.best_metric_value;
-        bestPrimaryName = "Validation";
-      }
+      // No fallback to training.best_metric_value: it is usually eval_loss,
+      // not a percentage, so a model without evaluations shows "—" like the
+      // model detail page does (DEF-036).
 
       const dispName = modelDisplayName(model, trainingNames);
 

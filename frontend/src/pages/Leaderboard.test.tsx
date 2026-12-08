@@ -163,4 +163,27 @@ describe("Leaderboard", () => {
     expect(screen.getAllByText("alpha-classifier").length).toBe(2);
     expect(screen.queryByText("beta-qa")).not.toBeInTheDocument();
   });
+
+  it("does not show a training eval_loss as a percentage (DEF-036)", () => {
+    const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 200, offset: 0 });
+    vi.mocked(queries.useLeaderboardResources).mockReturnValue({
+      data: {
+        modelsPage: page([{ id: "art-9", training_job_id: "tr-9", name: "loss-only", base_model: "qwen2.5-1.5b", size_mb: 900, ollama_model_tag: null, created_at: "2026-12-07T10:00:00Z" }]),
+        trainingsPage: page([{ id: "tr-9", project_id: "p-9", training_name: "loss-only", base_model: "qwen2.5-1.5b", best_metric_value: 2.8 }]),
+        projectsPage: page([{ id: "p-9", name: "Loss Project", task_type: "classification" }]),
+        evaluationsPage: page([]),
+      },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useLeaderboardResources>);
+
+    render(
+      <MemoryRouter>
+        <Leaderboard />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/2\.8%/)).toBeNull();
+    expect(screen.queryByText(/280\.0%/)).toBeNull();
+  });
 });
