@@ -435,7 +435,7 @@ class TestRowsPerClass:
         self, db: AsyncSession, project: Project, patch_minio
     ) -> None:
         ds = await _make_dataset(
-            db, project, rows=self._rows(3) + [self._rows(1)[0]],
+            db, project, rows=[*self._rows(3), self._rows(1)[0]],
             fake_minio=patch_minio, key="tiny.jsonl",
         )
         resp = await di_module.get_dataset_insights(db, ds.id, USER_A)
