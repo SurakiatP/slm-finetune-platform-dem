@@ -7,9 +7,10 @@ import { useTaskTypeLabel } from "@/lib/labels";
 import { useLanguage } from "@/i18n/LanguageContext";
 import type { JobStatus } from "@/api/types";
 import { formatDate } from "@/lib/format";
+import { pickRepresentativeTraining } from "@/lib/trainingSelection";
 
 // The Engine has no project-level status column; the closest equivalent is the
-// status of the project's most recent training job. Variants/labels kept in the
+// status of the project's representative training job (see pickRepresentativeTraining). Variants/labels kept in the
 // same shape the original used for its mock `ProjectStatus`.
 const statusVariant: Record<JobStatus, "default" | "secondary" | "destructive" | "outline"> = {
   completed: "default",
@@ -38,12 +39,8 @@ export function RecentProjects() {
     .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
     .slice(0, 5);
 
-  const latestStatus = (projectId: string): JobStatus | null => {
-    const runs = (trainingsPage?.items ?? [])
-      .filter((tr) => tr.project_id === projectId)
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    return runs[0]?.status ?? null;
-  };
+  const latestStatus = (projectId: string): JobStatus | null =>
+    pickRepresentativeTraining((trainingsPage?.items ?? []).filter((tr) => tr.project_id === projectId))?.status ?? null;
 
   return (
     <Card>

@@ -8,7 +8,8 @@
  * mid-SDG and the wizard's local state forgetting where they were).
  */
 import { datasetRoleTag } from "@/lib/labels";
-import { isTerminalStatus, type AutoPipelineStepStatus, type Dataset, type Training } from "@/api/types";
+import { pickRepresentativeTraining } from "@/lib/trainingSelection";
+import type { AutoPipelineStepStatus, Dataset, Training } from "@/api/types";
 
 /** Status for one node in the top-level stage stepper. `skipped` is its own
  *  visual state (not `completed`) so an auto_evaluate step that ran with no
@@ -32,9 +33,9 @@ export interface PipelineDerivedState {
    *  attempt, even if an older generation already completed — the hub always
    *  reflects the latest attempt, matching what the wizard would show. */
   currentDataset: Dataset | null;
-  /** Training run tied to `currentDataset`: the active (non-terminal) one if
-   *  there is one, else the most recently created — mirrors TrainingMonitor's
-   *  own run-selection rule for consistency across pages. */
+  /** Training run tied to `currentDataset`, per `pickRepresentativeTraining`:
+   *  the active run if there is one, else the latest completed, then failed,
+   *  then cancelled run. */
   currentTraining: Training | null;
   stages: PipelineStages;
 }
@@ -58,10 +59,7 @@ export function pickCurrentDataset(datasets: Dataset[]): Dataset | null {
 
 export function pickCurrentTraining(trainings: Training[], datasetId: string | null): Training | null {
   if (!datasetId) return null;
-  const scoped = trainings.filter((tr) => tr.dataset_id === datasetId);
-  if (scoped.length === 0) return null;
-  const active = scoped.filter((tr) => !isTerminalStatus(tr.status));
-  return byCreatedAtDesc(active.length > 0 ? active : scoped)[0];
+  return pickRepresentativeTraining(trainings.filter((tr) => tr.dataset_id === datasetId));
 }
 
 function autoStepToStepper(status: AutoPipelineStepStatus): StepperStatus {
