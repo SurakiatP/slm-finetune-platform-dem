@@ -323,3 +323,49 @@ class TestPdfRejected:
                 user=None,
             )
         assert exc_info.value.status_code == 400
+
+
+class TestUnparseableLines:
+    """DEF-025 (UAT-NEW-006): skipped JSONL lines are reported, not silent."""
+
+    async def test_seed_jsonl_reports_unparseable_lines(
+        self, async_session: AsyncSession, qa_project: Project, fake_minio, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ds_module, "get_minio_client", lambda: fake_minio)
+        body = (
+            b'{"question":"Return window?","answer":"30 days"}\n'
+            b"not json\n"
+            b"\n"
+            b'{"question":"Ship abroad?","answer":"Yes"}\n'
+            b"[1,2]"
+        )
+        response = await ds_module.upload_dataset(
+            async_session,
+            project_id=qa_project.id,
+            task_type=TaskType.QA,
+            name=None,
+            file=UploadFile(file=BytesIO(body), filename="seed.jsonl"),
+            user=None,
+        )
+        assert response.num_samples == 2
+        assert response.unparseable_lines == [2, 5]
+
+    async def test_line_numbers_count_leading_blank_lines(self) -> None:
+        rows, bad = ds_module._parse_seed_bytes(b'\n\n{"a":1}\nbroken\n')
+        assert rows == [{"a": 1}]
+        assert bad == [4]
+
+    async def test_seed_all_lines_broken_is_400(
+        self, async_session: AsyncSession, qa_project: Project
+    ) -> None:
+        with pytest.raises(HTTPException) as exc:
+            await ds_module.upload_dataset(
+                async_session,
+                project_id=qa_project.id,
+                task_type=TaskType.QA,
+                name=None,
+                file=UploadFile(file=BytesIO(b"nope\n[1]\n"), filename="seed.jsonl"),
+                user=None,
+            )
+        assert exc.value.status_code == 400
+        assert exc.value.detail == "no parseable rows in seed file"

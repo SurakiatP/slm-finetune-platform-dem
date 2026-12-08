@@ -9226,6 +9226,14 @@
             "title": "Invalid Rows",
             "description": "Indexes of rows that failed validation (if any were tolerated)."
           },
+          "unparseable_lines": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Unparseable Lines",
+            "description": "1-based line numbers in the uploaded JSONL that were not valid JSON objects and were skipped"
+          },
           "format_detection": {
             "$ref": "#/components/schemas/FormatDetectionReport",
             "description": "Audit trail of the Format Detection pass. `ran=False` when the seed was already canonical or for PDF uploads."

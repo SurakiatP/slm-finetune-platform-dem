@@ -263,6 +263,13 @@ class SeedUploadResponse(BaseModel):
         default_factory=list,
         description="Indexes of rows that failed validation (if any were tolerated).",
     )
+    unparseable_lines: list[int] = Field(
+        default_factory=list,
+        description=(
+            "1-based line numbers in the uploaded JSONL that were not valid "
+            "JSON objects and were skipped"
+        ),
+    )
     format_detection: FormatDetectionReport = Field(
         ...,
         description=(

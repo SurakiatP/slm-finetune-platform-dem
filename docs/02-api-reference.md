@@ -563,8 +563,11 @@ Upload seed examples (multipart form) — JSON array, JSONL, or (QA-only) PDF.
 - **Success**: `201` `SeedUploadResponse`:
   `dataset_id`, `task_type`, `num_samples` (0 for PDF uploads — QA pairs
   come from SDG later), `invalid_rows` (indexes that failed schema
-  validation), `format_detection` (audit trail, see below), `pdf_uri`
-  (set only for QA + PDF).
+  validation), `unparseable_lines` (1-based line numbers of JSONL lines
+  that were not JSON objects and were skipped; `[]` for JSON arrays and
+  PDF), `format_detection` (audit trail, see below), `pdf_uri`
+  (set only for QA + PDF). A file where no line parses is still `400`
+  `no parseable rows in seed file`.
 - **Format Detection**: if uploaded rows aren't already in the canonical
   shape for the task type, an LLM pass (`ai_engine/data_gen/format_detector.py`)
   renames/maps fields before validation. `format_detection.ran=False` when
@@ -601,6 +604,7 @@ Upload seed examples (multipart form) — JSON array, JSONL, or (QA-only) PDF.
   "task_type": "qa",
   "num_samples": 0,
   "invalid_rows": [],
+  "unparseable_lines": [],
   "format_detection": {
     "ran": false, "model_used": null, "field_mapping": {},
     "rows_total": 0, "rows_canonicalised": 0, "rows_dropped": 0,
@@ -629,7 +633,8 @@ dataset instead of a seed one.
 
 - **Success**: `201` `SeedUploadResponse` — same shape as `/upload-seed`:
   `dataset_id`, `task_type`, `num_samples`, `invalid_rows` (indexes that
-  failed schema validation), `format_detection` (audit trail). `pdf_uri`
+  failed schema validation), `unparseable_lines` (skipped JSONL line
+  numbers), `format_detection` (audit trail). `pdf_uri`
   is always `null` on this path. The persisted `Dataset` row is created
   with `source=uploaded` and `status=completed` immediately (there's no
   async generation step to wait on — the rows are already final), storage
@@ -668,6 +673,7 @@ dataset instead of a seed one.
   "task_type": "classification",
   "num_samples": 240,
   "invalid_rows": [],
+  "unparseable_lines": [],
   "format_detection": {
     "ran": false, "model_used": null, "field_mapping": {},
     "rows_total": 240, "rows_canonicalised": 240, "rows_dropped": 0,
