@@ -109,6 +109,3 @@ SWAGGER_GUIDE.md
 TASK_TRACKER.md
 WORKING_LOG.md
 require.md
-
-# Local machine access details (SSH host/user for gx10) — never commit.
-**/tailscaleData.txt
