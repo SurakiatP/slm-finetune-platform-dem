@@ -361,6 +361,7 @@ class TestResume:
                 "status": "skipped",
                 "evaluation_id": None,
                 "skip_reason": auto_pipeline._EXPORT_FAILED_SKIP_REASON,
+                "reason_code": "export_failed",
                 "error": None,
             },
         }
@@ -402,6 +403,7 @@ class TestResume:
         }
         assert job.auto_pipeline["evaluate"]["status"] == "pending"
         assert job.auto_pipeline["evaluate"]["skip_reason"] is None
+        assert job.auto_pipeline["evaluate"]["reason_code"] is None
         assert job.auto_pipeline["evaluate"]["evaluation_id"] is None
         assert job.auto_pipeline["evaluate"]["error"] is None
 
@@ -436,6 +438,7 @@ class TestResume:
         assert job.auto_pipeline["export"]["status"] == "completed"
         assert job.auto_pipeline["evaluate"]["status"] == "skipped"
         assert "holdout dataset deleted" in job.auto_pipeline["evaluate"]["skip_reason"]
+        assert job.auto_pipeline["evaluate"]["reason_code"] == "holdout_deleted"
         assert job.auto_pipeline["evaluate"]["evaluation_id"] is None
         assert job.auto_pipeline["evaluate"]["error"] is None
 
@@ -527,6 +530,7 @@ class TestEnqueueHappensAfterCommit:
                 "status": "skipped",
                 "evaluation_id": None,
                 "skip_reason": auto_pipeline._EXPORT_FAILED_SKIP_REASON,
+                "reason_code": "export_failed",
                 "error": None,
             },
         }
@@ -602,6 +606,7 @@ class TestNeverRaises:
                 "status": "skipped",
                 "evaluation_id": None,
                 "skip_reason": auto_pipeline._EXPORT_FAILED_SKIP_REASON,
+                "reason_code": "export_failed",
                 "error": None,
             },
         }

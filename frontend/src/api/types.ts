@@ -481,6 +481,8 @@ export interface AutoPipelineEvaluateState {
   /** Set (with `status: 'skipped'`) when there's no holdout dataset to
    *  evaluate against, e.g. the SDG run had `holdout_size` 0. */
   skip_reason: string | null
+  /** Stable code for `skip_reason` (DEF-001); translate via pipelineHub.skipReason.<code>. */
+  reason_code?: string | null
   error: string | null
 }
 

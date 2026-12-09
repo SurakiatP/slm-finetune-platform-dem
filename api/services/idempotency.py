@@ -42,6 +42,10 @@ from api.core.redis_client import get_redis_client
 log = logging.getLogger("api.idempotency")
 
 TTL_SECONDS = 60
+# Value `claim()` parks under the key while the first request is still being
+# served; `remember()` overwrites it with the real response.
+INFLIGHT = "__inflight__"
+INFLIGHT_DETAIL = "คำขอเดียวกันกำลังดำเนินการอยู่"
 REPLAY_HEADER = "X-Idempotent-Replay"
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
 
@@ -143,12 +147,58 @@ async def replay(
 
     if stored is None:
         return None
+    if stored == INFLIGHT:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": INFLIGHT_DETAIL, "code": "conflict", "extra": None},
+        )
 
     return JSONResponse(
         status_code=202,
         content=json.loads(stored),
         headers={REPLAY_HEADER: "true"},
     )
+
+
+def _key_for(request: Request, user: CurrentUser | None, body: Any) -> str:
+    return build_key(
+        actor=actor_for(request, user),
+        path=request.url.path,
+        body=body,
+        header_key=request.headers.get(IDEMPOTENCY_KEY_HEADER),
+    )
+
+
+async def claim(request: Request, user: CurrentUser | None, body: Any) -> bool:
+    """Atomically take the key for this request (DEF-030).
+
+    `replay()` alone leaves a gap the length of the submit: two identical
+    requests arriving together both miss it. `SET NX` lets exactly one of
+    them through; the other gets `False` and should answer 409. Returns
+    `True` when Redis is unavailable, as everywhere else in this module.
+    """
+    redis = get_redis_client()
+    try:
+        return bool(await redis.set(_key_for(request, user, body), INFLIGHT, nx=True, ex=TTL_SECONDS))
+    except Exception:  # see the matching note in `replay`
+        log.warning("idempotency: claim failed, degrading to no dedupe", exc_info=True)
+        return True
+    finally:
+        await redis.aclose()
+
+
+async def release(request: Request, user: CurrentUser | None, body: Any) -> None:
+    """Drop our in-flight marker after a failed submit so a retry is not
+    bounced for the rest of the window. Leaves a stored response alone."""
+    key = _key_for(request, user, body)
+    redis = get_redis_client()
+    try:
+        if await redis.get(key) == INFLIGHT:
+            await redis.delete(key)
+    except Exception:  # see the matching note in `replay`
+        log.warning("idempotency: release failed; marker expires with the window", exc_info=True)
+    finally:
+        await redis.aclose()
 
 
 async def remember(
@@ -173,12 +223,16 @@ async def remember(
 
 __all__ = [
     "IDEMPOTENCY_KEY_HEADER",
+    "INFLIGHT",
+    "INFLIGHT_DETAIL",
     "REPLAY_HEADER",
     "TTL_SECONDS",
     "actor_for",
     "build_key",
     "canonical_json",
+    "claim",
     "client_host",
+    "release",
     "remember",
     "replay",
 ]

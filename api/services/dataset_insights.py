@@ -226,6 +226,12 @@ def _map_stored_insights(
         return None, None, None
 
 
+# Rows-per-class thresholds — must match frontend/src/lib/qualityCalculator.ts
+# (DEF-034): a tiny dataset with balanced classes must not score 100.
+MIN_ROWS_PER_CLASS = 30
+HEALTHY_ROWS_PER_CLASS = 100
+
+
 def _build_issues(
     *,
     label_distribution: list[InsightLabelCount],
@@ -241,6 +247,28 @@ def _build_issues(
     """Port of `qualityCalculator.ts`'s five issue generators — same ids,
     same severity thresholds, same suggestion spirit, snake_case fields."""
     issues: list[InsightIssue] = []
+
+    if label_distribution:
+        smallest = min(label_distribution, key=lambda c: c.count)
+        if smallest.count < HEALTHY_ROWS_PER_CLASS:
+            critical = smallest.count < MIN_ROWS_PER_CLASS
+            issues.append(
+                InsightIssue(
+                    id="too_few_rows_per_class",
+                    severity="critical" if critical else "warning",
+                    category="imbalance",
+                    title=f"Too few rows per class — '{smallest.label}' has {smallest.count}",
+                    description=(
+                        f"Fine-tuning needs at least {MIN_ROWS_PER_CLASS} rows per class "
+                        f"({HEALTHY_ROWS_PER_CLASS}+ recommended)."
+                    ),
+                    affected_rows=smallest.count,
+                    suggestion=(
+                        "Generate or collect more rows so every class has at least "
+                        f"{MIN_ROWS_PER_CLASS if critical else HEALTHY_ROWS_PER_CLASS}."
+                    ),
+                )
+            )
 
     if len(label_distribution) >= 2:
         smallest = label_distribution[-1]
@@ -368,6 +396,12 @@ def _compute_score(
         score = 100 - 12
     else:
         score = 100
+    if label_distribution:
+        min_rows = min(c.count for c in label_distribution)
+        if min_rows < MIN_ROWS_PER_CLASS:
+            score -= 40
+        elif min_rows < HEALTHY_ROWS_PER_CLASS:
+            score -= 15
 
     denom = max(scanned_rows, 1)
     score -= min(15, round(duplicate_rows / denom * 100))

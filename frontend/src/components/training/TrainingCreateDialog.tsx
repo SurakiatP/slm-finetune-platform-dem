@@ -593,7 +593,7 @@ export default function TrainingCreateDialog({
               {formError}
             </p>
           )}
-          {genericError && <ErrorDetail error={{ detail: genericError.message, code: genericError.code }} />}
+          {genericError && <ErrorDetail error={{ detail: genericError.message, code: genericError.code, reason: typeof genericError.extra?.reason === "string" ? genericError.extra.reason : null }} />}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>

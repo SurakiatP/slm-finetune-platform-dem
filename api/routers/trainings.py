@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,13 +56,21 @@ async def start_training(
     # `body.dataset_id` no longer rides along with the project check below —
     # `training_service.submit_*_job` asserts dataset ownership itself via
     # `ownership.assert_dataset_access`, given the same `user`.
-    await ownership.assert_project_access(db, body.project_id, user)
-    if body.mode is TrainingMode.MANUAL:
-        assert isinstance(body, ManualTrainingRequest)
-        resp = await submit_manual_training_job(db, body, user=user)
-    else:
-        assert isinstance(body, HPOTrainingRequest)
-        resp = await submit_hpo_training_job(db, body, user=user)
+    if not await idempotency.claim(request, user, body_json):
+        # DEF-030: an identical request (second tab, double click) is still
+        # being served — answer 409 instead of starting a second GPU job.
+        raise HTTPException(status.HTTP_409_CONFLICT, idempotency.INFLIGHT_DETAIL)
+    try:
+        await ownership.assert_project_access(db, body.project_id, user)
+        if body.mode is TrainingMode.MANUAL:
+            assert isinstance(body, ManualTrainingRequest)
+            resp = await submit_manual_training_job(db, body, user=user)
+        else:
+            assert isinstance(body, HPOTrainingRequest)
+            resp = await submit_hpo_training_job(db, body, user=user)
+    except BaseException:
+        await idempotency.release(request, user, body_json)
+        raise
     await idempotency.remember(request, user, body_json, resp.model_dump(mode="json"))
     return resp
 

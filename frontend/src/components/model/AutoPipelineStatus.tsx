@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorDetail } from "@/components/engine/ErrorDetail";
 import { shortId } from "@/lib/format";
+import { skipReasonText } from "@/lib/reasonText";
 import { useLanguage } from "@/i18n/LanguageContext";
 import { cn } from "@/lib/utils";
 
@@ -75,7 +76,7 @@ export function AutoPipelineStatus({ pipeline }: { pipeline: AutoPipelineState }
         </div>
         {pipeline.evaluate.skip_reason && (
           <p className="text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{t("modelNaming.skipReason")}:</span> {pipeline.evaluate.skip_reason}
+            <span className="font-medium text-foreground">{t("modelNaming.skipReason")}:</span> {skipReasonText(t, pipeline.evaluate.reason_code, pipeline.evaluate.skip_reason)}
           </p>
         )}
         {pipeline.evaluate.error && (
