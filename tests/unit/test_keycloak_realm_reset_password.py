@@ -33,3 +33,14 @@ def test_thai_login_has_forgot_password_text() -> None:
     )
     line = next(x for x in raw.splitlines() if x.startswith("doForgotPassword="))
     assert line.split("=", 1)[1].encode().decode("unicode_escape") == "ลืมรหัสผ่าน?"
+
+
+def test_account_console_uses_the_thai_override_theme() -> None:
+    """DEF-001 (UAT-NAV-002): Keycloak 26.2.4's own Thai account console
+    leaves the main menu in English; the tunelab account theme fills it in."""
+    assert REALM["accountTheme"] == "tunelab"
+    theme = ROOT / "docker/keycloak/themes/tunelab/account"
+    assert "parent=keycloak.v3" in (theme / "theme.properties").read_text(encoding="utf-8")
+    raw = (theme / "messages/messages_th.properties").read_text(encoding="utf-8")
+    keys = {x.split("=", 1)[0] for x in raw.splitlines() if "=" in x and not x.startswith("#")}
+    assert {"personalInfo", "accountSecurity", "deviceActivity", "linkedAccounts", "signOut"} <= keys
