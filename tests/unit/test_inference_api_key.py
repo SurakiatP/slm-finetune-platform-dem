@@ -180,6 +180,62 @@ class TestResolveForKey:
         assert unknown.value.status_code == wrong_owner.value.status_code == 404
 
 
+class TestModelIdSurvivesRedeploy:
+    """DEF-035 (UAT-DEP-006): a redeploy creates a new Deployment row, so a
+    client wired to the deployment id broke. The model (artifact) id is
+    stable and must resolve to whichever deployment of it is RUNNING."""
+
+    async def _redeploy(self, db, first: Deployment) -> Deployment:
+        first.status = JobStatus.COMPLETED  # stopped
+        second = Deployment(
+            id=uuid4(), owner_id=first.owner_id, model_artifact_id=first.model_artifact_id,
+            name="dep-again", status=JobStatus.RUNNING, rate_limit_per_min=60,
+        )
+        db.add(second)
+        await db.commit()
+        return second
+
+    async def test_key_resolves_model_artifact_id(self, db) -> None:
+        deployment = await _deploy_chain(db, USER_A.id, TAG_A)
+        tag, resolved = await inference_service._resolve_for_key(
+            db, str(deployment.model_artifact_id), USER_A.id
+        )
+        assert tag == TAG_A
+        assert resolved.id == deployment.id
+
+    async def test_artifact_id_after_redeploy(self, db) -> None:
+        first = await _deploy_chain(db, USER_A.id, TAG_A)
+        second = await self._redeploy(db, first)
+        tag, resolved = await inference_service._resolve_for_key(
+            db, str(first.model_artifact_id), USER_A.id
+        )
+        assert tag == TAG_A
+        assert resolved.id == second.id
+
+    async def test_old_deployment_id_after_redeploy_is_404(self, db) -> None:
+        first = await _deploy_chain(db, USER_A.id, TAG_A)
+        await self._redeploy(db, first)
+        with pytest.raises(HTTPException) as exc:
+            await inference_service._resolve_for_key(db, str(first.id), USER_A.id)
+        assert exc.value.status_code == 404
+
+    async def test_artifact_not_running_is_404(self, db) -> None:
+        deployment = await _deploy_chain(db, USER_A.id, TAG_A, status=JobStatus.COMPLETED)
+        with pytest.raises(HTTPException) as exc:
+            await inference_service._resolve_for_key(
+                db, str(deployment.model_artifact_id), USER_A.id
+            )
+        assert exc.value.status_code == 404
+
+    async def test_other_owners_artifact_id_is_404(self, db) -> None:
+        deployment = await _deploy_chain(db, USER_A.id, TAG_A)
+        with pytest.raises(HTTPException) as exc:
+            await inference_service._resolve_for_key(
+                db, str(deployment.model_artifact_id), USER_B.id
+            )
+        assert exc.value.status_code == 404
+
+
 # =============================================================================
 # 2. `_consume_rate_limit` — fixed-window Redis counter, fail-open on error
 # =============================================================================

@@ -230,6 +230,7 @@ class TestEnqueueAutoPipelineExportOnly:
             }
             assert job.auto_pipeline["evaluate"]["status"] == "skipped"
             assert job.auto_pipeline["evaluate"]["skip_reason"] == "auto_evaluate is false"
+            assert job.auto_pipeline["evaluate"]["reason_code"] == "evaluate_not_requested"
         finally:
             session.close()
 

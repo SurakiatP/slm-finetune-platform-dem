@@ -143,7 +143,7 @@ export default function ModelDetail() {
   const displayName = training?.training_name ?? model.name;
 
   const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text.replace(/MODEL_NAME/g, model.ollama_model_tag ?? model.name));
+    navigator.clipboard.writeText(text.replace(/MODEL_NAME/g, model.id));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -308,7 +308,7 @@ export default function ModelDetail() {
                 </div>
                 <div className="relative">
                   <pre className="bg-foreground/[0.03] border border-border rounded-lg p-4 overflow-x-auto text-[11px] font-mono text-foreground leading-relaxed">
-                    {codeExamples[codeTab].replace(/MODEL_NAME/g, model.ollama_model_tag ?? model.name)}
+                    {codeExamples[codeTab].replace(/MODEL_NAME/g, model.id)}
                   </pre>
                   <Button
                     variant="ghost"

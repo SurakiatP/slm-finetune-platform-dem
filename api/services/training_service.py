@@ -22,17 +22,20 @@ HPO mode goes through `submit_hpo_training_job` (Phase 6 — currently 501).
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from uuid import UUID
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import request_context
 from api.core.auth import CurrentUser
 from api.core.config import get_settings
+from api.core.exceptions import ReasonHTTPException
 from api.models.project import Project
 from api.models.training_job import TrainingJob
 from api.routers.tasks_meta import SUPPORTED_BASE_MODELS
@@ -108,6 +111,50 @@ async def _assert_training_name_available(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"training_name '{training_name}' already exists",
         )
+
+
+# DEF-031 — provisional until ML re-trains the 40-row UAT set (plan B5 step 4).
+MIN_TOTAL_STEPS = 60
+SMALL_DATASET_ROWS = 200
+SMALL_DATASET_GRAD_ACCUM = 4
+
+
+def scale_manual_defaults(cfg: ManualTrainingConfig, num_samples: int) -> ManualTrainingConfig:
+    """Give small datasets enough optimizer steps (DEF-031).
+
+    Only fields the caller did not send (absent from `cfg.model_fields_set`)
+    change. The defaults (3 epochs, batch 2 x accum 8) leave a 40-row
+    dataset with 9 steps in total, too few for QLoRA to learn anything.
+    """
+    unset = {"num_train_epochs", "gradient_accumulation_steps"} - cfg.model_fields_set
+    if not unset:
+        return cfg
+    update: dict[str, int] = {}
+    accum = cfg.gradient_accumulation_steps
+    if "gradient_accumulation_steps" in unset and num_samples < SMALL_DATASET_ROWS:
+        accum = update["gradient_accumulation_steps"] = SMALL_DATASET_GRAD_ACCUM
+    if "num_train_epochs" in unset:
+        steps_per_epoch = max(1, math.ceil(num_samples / (cfg.per_device_train_batch_size * accum)))
+        update["num_train_epochs"] = min(20, max(3, math.ceil(MIN_TOTAL_STEPS / steps_per_epoch)))
+    # Rebuild through validation so the scaled values count as set: the
+    # worker re-reads config_json and must not scale a second time.
+    return ManualTrainingConfig.model_validate({**cfg.model_dump(), **update})
+
+
+async def _flush_new_job(db: AsyncSession, training_name: str | None) -> None:
+    """Flush the new TrainingJob row; a concurrent submit that passed
+    `_assert_training_name_available` at the same moment hits
+    `uq_training_jobs_owner_name` here and gets the same 409 (DEF-030)."""
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        if "uq_training_jobs_owner_name" not in str(exc.orig):
+            raise
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"training_name '{training_name}' already exists",
+        ) from exc
 
 
 async def _effective_training_context(db, project, dataset, request, user):
@@ -196,7 +243,8 @@ async def submit_manual_training_job(
     # it (including an orphan whose owner_id still matches), 403 otherwise.
     dataset = await ownership.assert_dataset_access(db, request.dataset_id, user)
     if dataset.task_type != project.task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Dataset task_type ({dataset.task_type.value}) does not match "
@@ -204,7 +252,8 @@ async def submit_manual_training_job(
             ),
         )
     if not dataset.storage_uri or dataset.num_samples == 0:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="dataset_not_ready",
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Dataset {dataset.id} is not ready (no rows persisted yet). "
@@ -258,7 +307,9 @@ async def submit_manual_training_job(
     # rejected submit never leaves a half-created TrainingJob behind.
     await quota.assert_can_submit(db, bucket=Bucket.GPU, actor_id=request_context.current_user_id())
 
-    # 6. Insert TrainingJob row.
+    # 6. Insert TrainingJob row. config_json stores the scaled values so the
+    # Training Monitor shows what actually ran (DEF-031).
+    manual_config = scale_manual_defaults(request.manual_config, dataset.num_samples or 0)
     job_row = TrainingJob(
         project_id=project.id,
         owner_id=project.owner_id,
@@ -270,10 +321,10 @@ async def submit_manual_training_job(
         training_name=request.training_name,
         auto_export=request.auto_export,
         auto_evaluate=request.auto_evaluate,
-        config_json=request.manual_config.model_dump(mode="json"),
+        config_json=manual_config.model_dump(mode="json"),
     )
     db.add(job_row)
-    await db.flush()  # populate job_row.id
+    await _flush_new_job(db, request.training_name)  # populates job_row.id
 
     # 7. Enqueue Celery task. Local import keeps the API process from
     # eagerly loading worker-only deps (torch, unsloth, minio, ...).
@@ -338,7 +389,8 @@ async def submit_hpo_training_job(
     # allowed by user decision (G3) — see submit_manual_training_job above.
     dataset = await ownership.assert_dataset_access(db, request.dataset_id, user)
     if dataset.task_type != project.task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Dataset task_type ({dataset.task_type.value}) does not match "
@@ -346,7 +398,8 @@ async def submit_hpo_training_job(
             ),
         )
     if not dataset.storage_uri or dataset.num_samples == 0:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="dataset_not_ready",
             status_code=status.HTTP_409_CONFLICT,
             detail=(
                 f"Dataset {dataset.id} is not ready (no rows persisted yet). "
@@ -434,7 +487,7 @@ async def submit_hpo_training_job(
         config_json=request.hpo_config.model_dump(mode="json"),
     )
     db.add(job_row)
-    await db.flush()
+    await _flush_new_job(db, request.training_name)
 
     # 8. Enqueue Celery task. Local import keeps the API process from
     # eagerly loading worker-only deps.

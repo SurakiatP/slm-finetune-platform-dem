@@ -55,8 +55,11 @@ function templateTrainDataset(project: Project): ProjectFormData["templateDatase
 }
 
 /** Normalizes a caught error into the ApiErrorLike shape ErrorDetail expects. */
-export function toErrorDetail(err: unknown): { detail: string; code?: string | null } {
-  if (err instanceof ApiError) return { detail: err.message, code: err.code };
+export function toErrorDetail(err: unknown): { detail: string; code?: string | null; reason?: string | null } {
+  if (err instanceof ApiError) {
+    const reason = err.extra?.reason;
+    return { detail: err.message, code: err.code, reason: typeof reason === "string" ? reason : null };
+  }
   return { detail: err instanceof Error ? err.message : String(err) };
 }
 
@@ -78,8 +81,8 @@ export default function NewProject() {
     return initialFormData;
   });
   const [engineProject, setEngineProject] = useState<Project | null>(null);
-  const [projectError, setProjectError] = useState<{ detail: string; code?: string | null } | null>(null);
-  const [launchError, setLaunchError] = useState<{ detail: string; code?: string | null } | null>(null);
+  const [projectError, setProjectError] = useState<ReturnType<typeof toErrorDetail> | null>(null);
+  const [launchError, setLaunchError] = useState<ReturnType<typeof toErrorDetail> | null>(null);
   // One Idempotency-Key per project-creation request: a retry of the same
   // request reuses it, a changed task type (= a new project) gets a new one.
   const [createKey, setCreateKey] = useState(() => crypto.randomUUID());

@@ -28,4 +28,19 @@ describe('AutoPipelineStatus', () => {
     expect(screen.getByText('Export worker failed')).toBeInTheDocument()
     expect(screen.getByText(/No holdout dataset was generated/)).toBeInTheDocument()
   })
+
+  it('translates the skip reason by reason_code (DEF-001)', () => {
+    render(<AutoPipelineStatus pipeline={{
+      export: { status: 'completed', artifact_id: 'a1', error: null },
+      evaluate: {
+        status: 'skipped',
+        evaluation_id: null,
+        skip_reason: 'No holdout dataset found for training x',
+        reason_code: 'no_holdout_dataset',
+        error: null,
+      },
+    }} />)
+    expect(screen.getByText(/pipelineHub\.skipReason\.no_holdout_dataset/)).toBeInTheDocument()
+    expect(screen.queryByText(/No holdout dataset found/)).not.toBeInTheDocument()
+  })
 })

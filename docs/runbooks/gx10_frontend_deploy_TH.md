@@ -1,0 +1,216 @@
+# วิธีอัพ Frontend (TuneLab) ขึ้น gx10
+
+คู่มือสำหรับอัพโค้ดใน `frontend/` ขึ้นเครื่อง gx10 แบบปกติ (หลังทำ cutover
+ตาม [`gx10_monorepo_cutover.md`](./gx10_monorepo_cutover.md) แล้ว)
+ใช้เวลาประมาณ 5–10 นาที หน้าเว็บดับแค่ ~10 วินาทีตอนสลับ container
+
+> **ก่อนเริ่ม:** gx10 เป็นเครื่องที่หลายทีมใช้ร่วมกัน แตะเฉพาะ container
+> `slm-frontend` เท่านั้น ห้ามยุ่งกับ container ของทีมอื่น
+
+---
+
+## ภาพรวม
+
+```
+เครื่องเรา (Mac)                         gx10
+─────────────────                       ───────────────────────────────
+1. test / lint / build                  3. git fetch + checkout dev
+2. PR → merge เข้า dev       ──────►     4. docker build image ใหม่
+                                        5. สลับ container slm-frontend
+                                        6. ตรวจสอบ (curl + browser)
+                                        7. pin image ใน env file
+```
+
+ส่วนที่ **ไม่ถูกแตะ**: Keycloak, Postgres ของ Keycloak (user ทั้งหมดอยู่ในนั้น),
+backend (`slm-api`, `slm-worker`, ...) และ ngrok
+
+---
+
+## ขั้นที่ 1 — ตรวจบนเครื่องเราก่อน
+
+```bash
+cd frontend
+npm test          # ต้องผ่านทั้งหมด
+npm run lint
+npm run build     # prebuild จะเช็ค env + i18n ให้ด้วย
+```
+
+ถ้าอะไรไม่ผ่าน **หยุด** แก้ก่อน อย่าอัพของที่พังขึ้นเครื่องจริง
+
+## ขั้นที่ 2 — merge เข้า `dev` บน GitHub
+
+ปกติให้ deploy จาก `dev` เท่านั้น: เปิด PR → review → merge เข้า `dev` ก่อน
+
+```bash
+git fetch origin
+git log --oneline -1 origin/dev     # จด commit SHA ไว้ ใช้เทียบบน gx10
+```
+
+gx10 ดึงโค้ดจาก GitHub ไม่ได้ดึงจากเครื่องเรา ดังนั้นโค้ดต้องอยู่บน GitHub ก่อนเสมอ
+
+> **ข้อยกเว้น (เช่นทดสอบ UAT ก่อน merge):** deploy จาก feature branch ได้
+> ต้อง `git push origin <ชื่อ-branch>` ก่อน และ**ต้องกลับ `dev` บน gx10 ทันทีหลัง deploy**
+> (ดูท้ายขั้นที่ 7) เพราะโฟลเดอร์นี้ใช้ deploy backend ด้วย ถ้าค้างอยู่บน feature branch
+> แล้วมีคนสร้าง `slm-api` / `slm-worker` ใหม่ จะได้ backend ที่ยังไม่ผ่าน review ขึ้นไปด้วย
+
+## ขั้นที่ 3 — เข้า gx10 และดึงโค้ด
+
+เข้าผ่าน Tailscale (ต้องเปิด Tailscale บน Mac ก่อน — เช็ค IP ด้วย `tailscale status`
+แถวที่ขึ้นต้นด้วย `gx10-...`)
+
+ค่า Host / HostName / User อยู่ในไฟล์ `docs/tailscaleData.txt` (local-only, ถูก gitignore ไว้)
+แนะนำให้ใส่ลง `~/.ssh/config` ครั้งเดียว แล้วต่อไปพิมพ์แค่ `ssh gx10`:
+
+```
+Host gx10
+  HostName <gx10-tailscale-ip>
+  User <user>
+  IdentityFile ~/.ssh/id_ed25519_gx10
+  IdentitiesOnly yes
+```
+
+> ถ้าเจอ `Permission denied (publickey,password)` แปลว่าเจ้าของเครื่องยังไม่ได้เพิ่ม
+> public key ของเรา (`~/.ssh/id_ed25519_gx10.pub`) ลงใน `~/.ssh/authorized_keys`
+> ของ user นั้นบน gx10 — ต้องส่ง public key ให้เขาเพิ่มให้ (ส่งได้เฉพาะไฟล์ `.pub`
+> ห้ามส่งไฟล์ที่ไม่มี `.pub` เด็ดขาด นั่นคือ private key)
+
+> key `id_ed25519_gx10` มี passphrase — ใส่ลง ssh-agent + Keychain ครั้งเดียว
+> จะได้ไม่ต้องพิมพ์ทุกครั้ง (และให้ script / Claude ใช้ ssh ได้):
+> `ssh-add --apple-use-keychain ~/.ssh/id_ed25519_gx10`
+> (หลัง restart เครื่อง ถ้า `ssh-add -l` ว่าง ให้รันคำสั่งนี้อีกรอบ)
+
+```bash
+ssh gx10
+cd ~/slm-finetune-platform-dem
+
+git status -sb        # ควรมีแค่ไฟล์ untracked ของเครื่องนั้น ถ้ามีไฟล์ถูกแก้ = หยุดถามก่อน
+git branch --show-current                                   # จดไว้ ใช้ตอน rollback
+docker inspect slm-frontend --format '{{.Config.Image}}'    # จด image เดิมไว้ ใช้ตอน rollback
+
+git fetch origin
+git checkout dev       # ข้อยกเว้น: ใช้ <ชื่อ-branch> แทน
+git pull --ff-only
+git log --oneline -1   # SHA ต้องตรงกับขั้นที่ 2
+```
+
+> ถ้า `git pull --ff-only` fail (branch ถูก force-push / rebase) และ `git status -sb`
+> ด้านบนสะอาด ให้ใช้ `git reset --hard origin/<branch-ที่-checkout>` แทน
+> ถ้า `git status` มีไฟล์ถูกแก้ **ห้าม reset** หยุดถามเจ้าของเครื่องก่อน
+
+> **ข้อควรรู้:** การ `git checkout` เปลี่ยนไฟล์ทั้ง repo รวมถึง backend ด้วย
+> แต่ container backend ไม่ restart เอง จึงไม่กระทบระบบที่รันอยู่
+> ถ้า branch มีการแก้ backend ด้วย ต้องอัพ backend แยกต่างหาก (ไม่อยู่ในคู่มือนี้)
+> เช็คได้ด้วย `git diff --stat origin/dev...HEAD -- . ':!frontend'` ถ้าว่าง = แก้แค่ frontend
+
+## ขั้นที่ 4 — build image ใหม่
+
+```bash
+SHA=$(git rev-parse --short HEAD)
+PREV=$(docker inspect slm-frontend --format '{{.Config.Image}}')
+
+docker build -t slm-frontend:mono-$SHA \
+  --build-arg PREVIOUS_IMAGE=$PREV \
+  frontend/
+```
+
+- `PREVIOUS_IMAGE` ทำให้ไฟล์ JS ชุดเก่ายังอยู่ใน image ใหม่ คนที่เปิดแท็บค้างไว้จะไม่เจอหน้าขาว
+- build บน gx10 เลย เพราะ gx10 เป็น ARM64 (build จาก Mac แล้วส่งไปไม่จำเป็น)
+- ช่วงนี้เว็บยังทำงานปกติ ยังไม่มีอะไรดับ
+
+## ขั้นที่ 5 — สลับ container (เว็บดับ ~10 วินาที)
+
+```bash
+cd ~/slm-finetune-platform-dem/frontend
+SHA=$(git rev-parse --short HEAD)    # คำนวณใหม่ เผื่อ SSH หลุดแล้วตัวแปรจากขั้นที่ 4 หาย
+docker image inspect slm-frontend:mono-$SHA >/dev/null && \
+FRONTEND_IMAGE=slm-frontend:mono-$SHA docker compose \
+  --env-file ~/.tunelab-main-auth.env \
+  -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
+  up -d --no-deps frontend
+```
+
+- ถ้าขึ้น `No such image` = ยังไม่ได้ build image ของ SHA นี้ กลับไปทำขั้นที่ 4 (container เดิมไม่ถูกแตะ)
+- `--no-deps` = สร้างใหม่เฉพาะ `frontend` ไม่แตะ Keycloak / Postgres
+- `FRONTEND_IMAGE=...` หน้าคำสั่งมีผลแค่คำสั่งนี้ (ขั้นที่ 7 จะทำให้ถาวร)
+
+## ขั้นที่ 6 — ตรวจสอบ
+
+```bash
+docker ps --filter name=slm-frontend --format '{{.Image}} {{.Status}}'   # ต้องเป็น mono-<SHA> ใหม่
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/                     # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/ready                # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8082/auth/realms/tunelab  # 200
+```
+
+แล้วเปิดเว็บผ่าน URL ngrok ใน browser:
+1. login ผ่าน Keycloak ได้
+2. เปิดหน้า Projects ได้
+3. เปิด log ของ training สักตัว (WebSocket ทำงาน)
+4. ดูว่าสิ่งที่เพิ่งแก้ขึ้นจริง (กด Ctrl+Shift+R / Cmd+Shift+R เพื่อล้าง cache)
+
+ถ้าข้อไหนพัง → ไปที่ **Rollback** ด้านล่างทันที
+
+## ขั้นที่ 7 — pin image ใน env file (ห้ามข้าม)
+
+ถ้าข้ามขั้นนี้ ครั้งหน้าที่ใครรัน `docker compose up` ธรรมดา ระบบจะดึง image เก่ากลับมาเงียบ ๆ
+
+```bash
+cd ~/slm-finetune-platform-dem
+SHA=$(git rev-parse --short HEAD)
+cp ~/.tunelab-main-auth.env ~/.tunelab-main-auth.env.bak-$(date +%Y%m%d-%H%M)
+sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=slm-frontend:mono-$SHA|" ~/.tunelab-main-auth.env
+grep '^FRONTEND_IMAGE=' ~/.tunelab-main-auth.env
+```
+
+> ไฟล์ `~/.tunelab-main-auth.env` มีความลับ (secret) อยู่ข้างใน
+> **ห้าม `cat` ห้ามเปิดดูทั้งไฟล์ ห้าม copy ออกจากเครื่อง** ใช้ `grep` บรรทัดเดียวพอ
+
+**ถ้า deploy จาก feature branch (ข้อยกเว้นในขั้นที่ 2)** — กลับ `dev` ทันที
+container `slm-frontend` ไม่กระทบ เพราะใช้ image ที่ build ไว้แล้ว:
+
+```bash
+git checkout dev && git pull --ff-only
+git branch --show-current     # ต้องเป็น dev
+```
+
+---
+
+## Rollback (~10 วินาที)
+
+ใช้ image เดิมที่จดไว้ในขั้นที่ 3:
+
+```bash
+cd ~/slm-finetune-platform-dem/frontend
+FRONTEND_IMAGE=<image-เดิม> docker compose \
+  --env-file ~/.tunelab-main-auth.env \
+  -f docker-compose.production.yml -f docker-compose.gx10-live.yml \
+  up -d --no-deps frontend
+
+# ถ้าทำขั้นที่ 7 ไปแล้ว ให้แก้ env file กลับด้วย
+sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=<image-เดิม>|" ~/.tunelab-main-auth.env
+
+cd .. && git checkout <branch-เดิม>
+```
+
+image เก่ายังอยู่ในเครื่อง (`docker images slm-frontend`) จึง rollback ได้ทันทีไม่ต้อง build ใหม่
+
+---
+
+## ห้ามทำเด็ดขาด
+
+| ห้าม | เพราะ |
+|---|---|
+| `docker compose down -v` ใน `frontend/` | `-v` ลบ volume = **user ใน Keycloak หายหมด** |
+| แก้ `name: tunelab-main` ในไฟล์ compose | ชื่อใหม่ = ฐานข้อมูล Keycloak ว่างเปล่า |
+| ลบ `~/slm-frontend-src/` | Keycloak ยัง mount realm/theme จากโฟลเดอร์นั้นอยู่ |
+| `docker compose up` โดยไม่ใส่ `--no-deps frontend` | อาจ restart Keycloak / Postgres โดยไม่ตั้งใจ |
+| ทิ้ง gx10 ค้างไว้บน feature branch | deploy backend ครั้งหน้าจะได้โค้ดที่ยังไม่ผ่าน review |
+| แตะ container ที่ไม่ใช่ของ SLM | เป็นของทีมอื่น |
+| เปิด / copy `~/.tunelab-main-auth.env` | มี secret |
+
+## ทำความสะอาด image เก่า (ทำนาน ๆ ครั้ง)
+
+```bash
+docker images slm-frontend      # เก็บไว้อย่างน้อย 2 ตัวล่าสุดเผื่อ rollback
+docker rmi slm-frontend:mono-<sha-เก่ามาก>
+```

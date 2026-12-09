@@ -48,6 +48,7 @@ from ai_engine.data_gen.constants import MAX_SEED_PDF_BYTES
 from ai_engine.data_gen.usage import STAGE_FORMAT_DETECTION
 from api.core.auth import CurrentUser
 from api.core.config import get_settings
+from api.core.exceptions import ReasonHTTPException
 from api.models.dataset import Dataset
 from api.models.evaluation_run import EvaluationRun
 from api.models.project import Project
@@ -426,7 +427,8 @@ async def upload_seed_dataset(
     settings = get_settings()
     project = await ownership.assert_project_access(db, project_id, user)
     if project.task_type != task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Project task_type is {project.task_type.value} but upload "
@@ -481,7 +483,8 @@ async def upload_dataset(
     settings = get_settings()
     project = await ownership.assert_project_access(db, project_id, user)
     if project.task_type != task_type:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="task_type_mismatch",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 f"Project task_type is {project.task_type.value} but upload "
@@ -522,7 +525,7 @@ async def _upload_jsonl_seed(
     audit_action: str = "dataset.seed_upload",
 ) -> SeedUploadResponse:
     # Stage 1: read + parse the upload bytes into row candidates.
-    candidates = await _read_and_parse_jsonl_upload(file)
+    candidates, unparseable_lines = await _read_and_parse_jsonl_upload(file)
 
     # Stage 2: Format Detection — Gemini key-rename when rows aren't
     # already canonical. asyncio.to_thread keeps the event loop free.
@@ -588,11 +591,12 @@ async def _upload_jsonl_seed(
         task_type=task_type,
         num_samples=len(valid),
         invalid_rows=invalid,
+        unparseable_lines=unparseable_lines,
         format_detection=fd_report,
     )
 
 
-async def _read_and_parse_jsonl_upload(file: UploadFile) -> list[dict]:
+async def _read_and_parse_jsonl_upload(file: UploadFile) -> tuple[list[dict], list[int]]:
     """Read the upload bytes, enforce the size + non-empty caps, return rows.
 
     Raises HTTPException 413/400 on cap breach / empty input / unparseable
@@ -610,13 +614,14 @@ async def _read_and_parse_jsonl_upload(file: UploadFile) -> list[dict]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="seed file is empty",
         )
-    candidates = _parse_seed_bytes(raw)
+    candidates, unparseable_lines = _parse_seed_bytes(raw)
     if not candidates:
-        raise HTTPException(
+        raise ReasonHTTPException(
+            reason="seed_unparseable",
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no parseable rows in seed file",
         )
-    return candidates
+    return candidates, unparseable_lines
 
 
 def _validate_canonical_rows(
@@ -739,15 +744,18 @@ async def _persist_jsonl_dataset(
     return dataset
 
 
-def _parse_seed_bytes(raw: bytes) -> list[dict]:
-    """Parse JSON-array OR JSONL bytes into a list of row dicts.
+def _parse_seed_bytes(raw: bytes) -> tuple[list[dict], list[int]]:
+    """Parse JSON-array OR JSONL bytes into `(rows, unparseable_lines)`.
 
-    Tolerates blank lines and unparseable lines (the latter come back as
-    `{"_unparseable": True}` and are dropped before Format Detection — we
-    don't want to feed garbage into the LLM mapper).
+    Blank lines are skipped. JSONL lines that are not a JSON object are
+    dropped too (no garbage into the LLM mapper) but their 1-based line
+    numbers — counted on the file as uploaded, blank lines included — come
+    back so the UI can say which lines were skipped (DEF-025).
     """
-    text = raw.decode("utf-8", errors="replace").strip()
+    decoded = raw.decode("utf-8", errors="replace")
+    text = decoded.strip()
     candidates: list[dict] = []
+    unparseable: list[int] = []
     if text.startswith("["):
         try:
             arr = json.loads(text)
@@ -763,19 +771,19 @@ def _parse_seed_bytes(raw: bytes) -> list[dict]:
             )
         candidates = [r for r in arr if isinstance(r, dict)]
     else:
-        for line in io.StringIO(text):
+        for lineno, line in enumerate(io.StringIO(decoded), start=1):
             stripped = line.strip()
             if not stripped:
                 continue
             try:
                 obj = json.loads(stripped)
-                if isinstance(obj, dict):
-                    candidates.append(obj)
             except json.JSONDecodeError:
-                # Skip unparseable lines silently — Format Detection can't
-                # do anything useful with them.
-                continue
-    return candidates
+                obj = None
+            if isinstance(obj, dict):
+                candidates.append(obj)
+            else:
+                unparseable.append(lineno)
+    return candidates, unparseable
 
 
 async def _run_format_detection(

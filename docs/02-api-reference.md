@@ -70,6 +70,35 @@ Dedupe is best-effort: if Redis is unavailable the request proceeds normally
 rather than failing, since losing dedupe is strictly better than losing a
 submission.
 
+`POST /trainings` also closes the gap while the first request is still being
+served (DEF-030): two identical requests that arrive at the same moment (two
+tabs, a double click) let exactly one through; the other gets `409`
+`{"detail": "คำขอเดียวกันกำลังดำเนินการอยู่", "code": "conflict"}`. A failed
+submit frees the key at once, so a retry is not blocked. Behind that, the
+database refuses a second training with the same `training_name` for the same
+owner (migration 0018), and that collision is the usual
+`409 training_name '<name>' already exists`.
+
+## Error reason codes
+
+Some errors carry a stable code in `extra.reason`, next to the English
+`detail`, so a client can show its own text (the self-hosted frontend shows
+Thai, DEF-001). `detail` is unchanged; treat an unknown or missing `reason` as
+"show `detail`".
+
+| `extra.reason` | Status | Raised by |
+|---|---|---|
+| `seed_unparseable` | 400 | `POST /datasets/upload-seed`, `POST /datasets/upload` — no line of the file is a JSON object |
+| `task_type_mismatch` | 400 | upload (project vs declared task type), `POST /trainings`, `POST /evaluations` |
+| `dataset_not_ready` | 409 | `POST /trainings` — the dataset has no rows yet |
+| `tool_definitions_invalid` | 422 | `POST /datasets/generate` — `tool_calling_config.tool_definitions` failed validation (`extra.errors` still lists each field) |
+
+A skipped auto-evaluate stage carries `auto_pipeline.evaluate.reason_code`
+next to `skip_reason`: `evaluate_not_requested`, `export_failed`,
+`no_holdout_dataset`, `template_test_missing`, `holdout_deleted`,
+`holdout_empty`, `model_tag_missing`, `evaluation_cancelled`. It is `null`
+whenever the stage is not skipped.
+
 Template-backed `POST /projects` is different: it requires a real user and an
 `Idempotency-Key`, backed by a durable Postgres unique constraint. The same key
 and payload replay the original `201` even after project deletion; a changed
@@ -256,7 +285,11 @@ accepts either a Supabase/OIDC JWT (above) or an
 A key is deliberately narrower than a JWT:
 
 - It only ever resolves the caller's own **`RUNNING`** deployments, by
-  deployment id or by model tag — a `PENDING`/`COMPLETED`/`FAILED`
+  model id (`ModelArtifact` id), deployment id, or model tag. **Use the
+  model id**: it stays the same when the model is stopped and deployed
+  again, so client code keeps working. A deployment id still works, but
+  every redeploy creates a new one and the old id then answers `404`
+  (DEF-035). A `PENDING`/`COMPLETED`/`FAILED`
   deployment, another owner's deployment, an unknown identifier, and a raw
   base-model tag (never deployed, so never reachable this way) all collapse
   into the same `404` ("Model `{identifier}` not found or not deployed") —
@@ -563,8 +596,11 @@ Upload seed examples (multipart form) — JSON array, JSONL, or (QA-only) PDF.
 - **Success**: `201` `SeedUploadResponse`:
   `dataset_id`, `task_type`, `num_samples` (0 for PDF uploads — QA pairs
   come from SDG later), `invalid_rows` (indexes that failed schema
-  validation), `format_detection` (audit trail, see below), `pdf_uri`
-  (set only for QA + PDF).
+  validation), `unparseable_lines` (1-based line numbers of JSONL lines
+  that were not JSON objects and were skipped; `[]` for JSON arrays and
+  PDF), `format_detection` (audit trail, see below), `pdf_uri`
+  (set only for QA + PDF). A file where no line parses is still `400`
+  `no parseable rows in seed file`.
 - **Format Detection**: if uploaded rows aren't already in the canonical
   shape for the task type, an LLM pass (`ai_engine/data_gen/format_detector.py`)
   renames/maps fields before validation. `format_detection.ran=False` when
@@ -601,6 +637,7 @@ Upload seed examples (multipart form) — JSON array, JSONL, or (QA-only) PDF.
   "task_type": "qa",
   "num_samples": 0,
   "invalid_rows": [],
+  "unparseable_lines": [],
   "format_detection": {
     "ran": false, "model_used": null, "field_mapping": {},
     "rows_total": 0, "rows_canonicalised": 0, "rows_dropped": 0,
@@ -629,7 +666,8 @@ dataset instead of a seed one.
 
 - **Success**: `201` `SeedUploadResponse` — same shape as `/upload-seed`:
   `dataset_id`, `task_type`, `num_samples`, `invalid_rows` (indexes that
-  failed schema validation), `format_detection` (audit trail). `pdf_uri`
+  failed schema validation), `unparseable_lines` (skipped JSONL line
+  numbers), `format_detection` (audit trail). `pdf_uri`
   is always `null` on this path. The persisted `Dataset` row is created
   with `source=uploaded` and `status=completed` immediately (there's no
   async generation step to wait on — the rows are already final), storage
@@ -668,6 +706,7 @@ dataset instead of a seed one.
   "task_type": "classification",
   "num_samples": 240,
   "invalid_rows": [],
+  "unparseable_lines": [],
   "format_detection": {
     "ran": false, "model_used": null, "field_mapping": {},
     "rows_total": 240, "rows_canonicalised": 240, "rows_dropped": 0,

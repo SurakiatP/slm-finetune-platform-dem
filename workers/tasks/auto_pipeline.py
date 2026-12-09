@@ -139,6 +139,7 @@ def _initial_pipeline_state(*, artifact_id: str, want_evaluate: bool) -> dict[st
                 "status": "skipped",
                 "evaluation_id": None,
                 "skip_reason": "auto_evaluate is false",
+                "reason_code": "evaluate_not_requested",
                 "error": None,
             }
         ),
@@ -278,6 +279,8 @@ def sync_export_success(*, artifact_id: str, training_id: str) -> str:
                     "status": "skipped",
                     "skip_reason": ("Template test dataset missing or empty — cannot resume auto-evaluate"
                                     if (job.context_snapshot or {}).get("template_id") else _HOLDOUT_GONE_SKIP_REASON),
+                    "reason_code": ("template_test_missing"
+                                    if (job.context_snapshot or {}).get("template_id") else "holdout_deleted"),
                     "evaluation_id": None,
                     "error": None,
                 }
@@ -288,6 +291,7 @@ def sync_export_success(*, artifact_id: str, training_id: str) -> str:
                 **eval_stage,
                 "status": "pending",
                 "skip_reason": None,
+                "reason_code": None,
                 "evaluation_id": None,
                 "error": None,
             }
@@ -348,6 +352,7 @@ def mark_export_failed(
         stage="evaluate",
         status="skipped",
         skip_reason=_EXPORT_FAILED_SKIP_REASON,
+        reason_code="export_failed",
     )
     log.warning(
         "auto_pipeline: training=%s export failed (task=%s): %s",
@@ -400,16 +405,20 @@ def auto_evaluate(*, training_id: str, artifact_id: str) -> dict[str, Any]:
             current["evaluate"] = stage
             job.auto_pipeline = current
 
-        def _skip(reason: str) -> dict[str, Any]:
-            _set_evaluate(status="skipped", skip_reason=reason, evaluation_id=None)
+        def _skip(reason: str, code: str) -> dict[str, Any]:
+            # `reason_code` (DEF-001) is what the UI translates; `skip_reason`
+            # stays as the English detail for logs and older clients.
+            _set_evaluate(status="skipped", skip_reason=reason, reason_code=code, evaluation_id=None)
             log.info("auto_pipeline: training=%s evaluate skipped: %s", training_id, reason)
-            return {"status": "skipped", "training_id": training_id, "skip_reason": reason}
+            return {"status": "skipped", "training_id": training_id, "skip_reason": reason,
+                    "reason_code": code}
 
         if job is None:
             result = {
                 "status": "skipped",
                 "training_id": training_id,
                 "skip_reason": f"TrainingJob {training_id} vanished before auto-evaluate ran",
+                "reason_code": "training_missing",
             }
         else:
             holdout = _evaluation_dataset(session, job)
@@ -420,14 +429,17 @@ def auto_evaluate(*, training_id: str, artifact_id: str) -> dict[str, Any]:
                     "Template test dataset missing" if (job.context_snapshot or {}).get("template_id") else
                     f"No holdout dataset found for training {training_id} (dataset "
                     f"{job.dataset_id} has no holdout child — SDG was likely run "
-                    "without holdout_size, or a seed-upload dataset was used)"
+                    "without holdout_size, or a seed-upload dataset was used)",
+                    "template_test_missing" if (job.context_snapshot or {}).get("template_id")
+                    else "no_holdout_dataset",
                 )
             elif not holdout.storage_uri or holdout.num_samples == 0:
-                result = _skip(f"Holdout dataset {holdout.id} has no rows persisted yet")
+                result = _skip(f"Holdout dataset {holdout.id} has no rows persisted yet", "holdout_empty")
             elif artifact is None or not artifact.ollama_model_tag:
                 result = _skip(
                     f"ModelArtifact {artifact_id} has no ollama_model_tag after export "
-                    "— cannot evaluate"
+                    "— cannot evaluate",
+                    "model_tag_missing",
                 )
             else:
                 task_type = holdout.task_type
@@ -435,7 +447,7 @@ def auto_evaluate(*, training_id: str, artifact_id: str) -> dict[str, Any]:
                 settings = get_settings()
                 judge_model = settings.llm_judge_model if use_llm_judge else None
 
-                _set_evaluate(status="running", skip_reason=None, error=None)
+                _set_evaluate(status="running", skip_reason=None, reason_code=None, error=None)
 
                 ev = EvaluationRun(
                     model_artifact_id=artifact.id,
@@ -518,6 +530,7 @@ def mark_evaluate_completed(
             stage="evaluate",
             status="skipped",
             skip_reason="evaluation was cancelled",
+            reason_code="evaluation_cancelled",
         )
         return {"status": "skipped", "training_id": training_id}
     _update_pipeline_stage(training_uuid, stage="evaluate", status="completed", error=None)

@@ -38,6 +38,7 @@ from api.core.auth import CurrentUser
 from api.models.base import Base
 from api.models.dataset import Dataset
 from api.models.project import Project
+from api.schemas.datasets import InsightLabelCount
 from api.schemas.enums import DatasetSource, JobStatus, TaskType
 from api.services import dataset_insights as di_module
 from workers.storage import s3_uri
@@ -161,7 +162,9 @@ class TestStoredJudgeAggregates:
     async def test_sdg_dataset_with_stored_insights_populates_judge_and_blends_score(
         self, db: AsyncSession, project: Project, patch_minio
     ) -> None:
-        rows = _classification_rows(20)
+        # 100 rows: the smallest class must clear HEALTHY_ROWS_PER_CLASS
+        # (DEF-034) so the base score this test blends from is still 100.
+        rows = _classification_rows(100)
         meta = {
             "insights": {
                 "schema_version": 1,
@@ -411,3 +414,55 @@ class TestOwnershipDenial:
 
         resp = await di_module.get_dataset_insights(db, ds.id, USER_A)
         assert resp.dataset_id == ds.id
+
+
+class TestRowsPerClass:
+    """DEF-034 (UAT-DATA-009): a 10-row, 3-class set scored 100 because
+    nothing in the score looked at size. Same rule as qualityCalculator.ts:
+    smallest class < 30 rows -> -40, < 100 -> -15."""
+
+    @staticmethod
+    def _rows(per_class: int) -> list[dict]:
+        rows: list[dict] = []
+        for label in ("billing", "shipping", "refund"):
+            rows += [
+                {"text": f"{label} question {i}: {'x' * (i % 7)} please help", "label": label}
+                for i in range(per_class)
+            ]
+        return rows
+
+    async def test_tiny_balanced_set_is_not_ready(
+        self, db: AsyncSession, project: Project, patch_minio
+    ) -> None:
+        ds = await _make_dataset(
+            db, project, rows=[*self._rows(3), self._rows(1)[0]],
+            fake_minio=patch_minio, key="tiny.jsonl",
+        )
+        resp = await di_module.get_dataset_insights(db, ds.id, USER_A)
+        assert resp.overall_quality_score < 65
+        assert resp.readiness == "fix"
+        issue = next(i for i in resp.issues if i.id == "too_few_rows_per_class")
+        assert issue.severity == "critical"
+
+    async def test_large_balanced_set_scores_as_before(
+        self, db: AsyncSession, project: Project, patch_minio
+    ) -> None:
+        ds = await _make_dataset(
+            db, project, rows=self._rows(100), fake_minio=patch_minio, key="big.jsonl"
+        )
+        resp = await di_module.get_dataset_insights(db, ds.id, USER_A)
+        assert resp.overall_quality_score == 100
+        assert all(i.id != "too_few_rows_per_class" for i in resp.issues)
+
+    def test_score_thresholds_match_the_frontend(self) -> None:
+        def score(count: int) -> int:
+            dist = [InsightLabelCount(label=c, count=count, percent=33.3) for c in "abc"]
+            return di_module._compute_score(
+                label_distribution=dist, scanned_rows=count * 3,
+                duplicate_rows=0, missing_labels=0, outliers=0, judge=None,
+            )
+
+        assert score(29) == 60
+        assert score(30) == 85
+        assert score(99) == 85
+        assert score(100) == 100

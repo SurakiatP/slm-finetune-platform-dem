@@ -332,6 +332,9 @@ class TestSkipReasons:
         job = _get_job(sync_sessionmaker, fixture.training_id)
         assert job.auto_pipeline["evaluate"]["status"] == "skipped"
         assert job.auto_pipeline["evaluate"]["skip_reason"] == result["skip_reason"]
+        # DEF-001: a code the frontend can translate, next to the English text.
+        assert job.auto_pipeline["evaluate"]["reason_code"] == "no_holdout_dataset"
+        assert result["reason_code"] == "no_holdout_dataset"
         assert job.auto_pipeline["export"]["status"] == "completed"
 
         session = sync_sessionmaker()
@@ -352,6 +355,7 @@ class TestSkipReasons:
 
         assert result["status"] == "skipped"
         assert "no rows persisted" in result["skip_reason"].lower()
+        assert result["reason_code"] == "holdout_empty"
         assert fake_run_evaluation.apply_async_calls == []
 
     def test_missing_ollama_tag_persists_skip_reason(
@@ -366,6 +370,7 @@ class TestSkipReasons:
 
         assert result["status"] == "skipped"
         assert "ollama_model_tag" in result["skip_reason"]
+        assert result["reason_code"] == "model_tag_missing"
         assert fake_run_evaluation.apply_async_calls == []
 
 
@@ -434,6 +439,7 @@ class TestExportFailureBlocksEvaluate:
         assert "GPU OOM" in job.auto_pipeline["export"]["error"]
         assert job.auto_pipeline["evaluate"]["status"] == "skipped"
         assert "export failed" in job.auto_pipeline["evaluate"]["skip_reason"]
+        assert job.auto_pipeline["evaluate"]["reason_code"] == "export_failed"
 
         # The evaluate stage's own logic (holdout resolution, EvaluationRun
         # creation) never ran on this path — `auto_evaluate` was never
@@ -497,6 +503,7 @@ class TestEvaluateCompletionCallbacks:
         job = _get_job(sync_sessionmaker, fixture.training_id)
         assert job.auto_pipeline["evaluate"]["status"] == "skipped"
         assert job.auto_pipeline["evaluate"]["skip_reason"] == "evaluation was cancelled"
+        assert job.auto_pipeline["evaluate"]["reason_code"] == "evaluation_cancelled"
 
     def test_mark_evaluate_failed_sets_failed_with_message(
         self, sync_sessionmaker, monkeypatch: pytest.MonkeyPatch

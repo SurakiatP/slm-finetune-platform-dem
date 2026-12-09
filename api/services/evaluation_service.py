@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.core import request_context
 from api.core.auth import CurrentUser
+from api.core.exceptions import ReasonHTTPException
 from api.models.dataset import Dataset
 from api.models.evaluation_run import EvaluationRun
 from api.models.model_artifact import ModelArtifact
@@ -74,7 +75,8 @@ async def submit_evaluation_job(
             await db.get(Dataset, training_job.dataset_id) if training_job.dataset_id else None
         )
         if training_dataset is not None and dataset.task_type != training_dataset.task_type:
-            raise HTTPException(
+            raise ReasonHTTPException(
+                reason="task_type_mismatch",
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
                     f"Dataset task_type={dataset.task_type.value} does not match "
