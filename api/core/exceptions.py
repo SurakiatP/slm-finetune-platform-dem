@@ -17,15 +17,29 @@ import logging
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi import HTTPException as FastAPIHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 # Use Starlette's base class so the handler catches both
 # FastAPI HTTPExceptions and routing-layer 404s/405s.
 from starlette.exceptions import HTTPException
 
+from api.core import request_context
 from api.schemas.responses import ErrorResponse
 
 log = logging.getLogger("api.errors")
+
+
+class ReasonHTTPException(FastAPIHTTPException):
+    """An HTTPException with a stable `reason` code (DEF-001).
+
+    The handler puts it in `extra.reason` so the frontend can translate the
+    error; `detail` stays the English text for logs and older clients.
+    """
+
+    def __init__(self, status_code: int, detail: str, *, reason: str) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.reason = reason
 
 
 def install_handlers(app: FastAPI) -> None:
@@ -33,9 +47,11 @@ def install_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def _http_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        reason = getattr(exc, "reason", None)
         body = ErrorResponse(
             detail=str(exc.detail) if exc.detail else "request failed",
             code=_code_for_status(exc.status_code),
+            extra={"reason": reason} if reason else None,
         )
         return JSONResponse(
             status_code=exc.status_code,
@@ -54,18 +70,28 @@ def install_handlers(app: FastAPI) -> None:
         loc = ".".join(str(p) for p in first.get("loc", []))
         msg = first.get("msg", "validation error")
         detail = f"{loc}: {msg}" if loc else msg
-        body = ErrorResponse(
-            detail=detail,
-            code="validation_error",
-            extra={"errors": _safe_serialize(errors)},
-        )
+        extra: dict = {"errors": _safe_serialize(errors)}
+        if any(
+            "tool_definitions" in " ".join(map(str, (*e.get("loc", ()), e.get("msg", ""))))
+            for e in errors
+        ):
+            extra["reason"] = "tool_definitions_invalid"
+        body = ErrorResponse(detail=detail, code="validation_error", extra=extra)
         return JSONResponse(status_code=422, content=body.model_dump())
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
-        # Mint a correlation id so the user can quote it back; the matching
-        # log line on the server has the full traceback.
-        correlation_id = uuid.uuid4().hex[:12]
+        # The correlation id IS the request id the client already has (from
+        # the `X-Request-ID` response header set by the request-context
+        # middleware in api/main.py): prefer the bound contextvar, then
+        # request.state (set by the same middleware before this handler can
+        # run), and only mint a fresh one as a last resort — e.g. if this
+        # handler is ever exercised without that middleware installed.
+        correlation_id = (
+            request_context.current_request_id()
+            or getattr(request.state, "request_id", None)
+            or uuid.uuid4().hex[:12]
+        )
         log.exception(
             "unhandled exception (%s %s) — correlation=%s",
             request.method,
@@ -126,4 +152,4 @@ def _is_json_safe(value: object) -> bool:
     return False
 
 
-__all__ = ["install_handlers"]
+__all__ = ["ReasonHTTPException", "install_handlers"]

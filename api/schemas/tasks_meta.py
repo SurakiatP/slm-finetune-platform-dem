@@ -45,6 +45,38 @@ class BaseModelInfo(BaseModel):
     quantization: str = "bnb-4bit"
     license: str | None = None
     notes: str | None = None
+    ollama_tag: str | None = Field(
+        default=None,
+        description=(
+            "Ollama-Hub tag of the same instruct weights (e.g. 'llama3.2:1b'). "
+            "Frontend can use this with `/inference/chat/completions` to A/B "
+            "compare a fine-tuned artifact against its base in the playground. "
+            "`None` if no Ollama-Hub equivalent is mapped for this base."
+        ),
+    )
 
 
-__all__ = ["TaskTypeInfo", "BaseModelInfo"]
+class SdgPipelineModels(BaseModel):
+    """The fixed LLM model ids the SDG pipeline uses, exposed live.
+
+    Mirrors the module constants in `ai_engine/data_gen/models.py` so the
+    frontend can fetch them instead of hard-coding a copy that goes stale.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    generator: str = Field(
+        ...,
+        description="Model id used to generate synthetic training rows (the Generator).",
+    )
+    judge: str = Field(
+        ...,
+        description="Model id used as LLM-as-Judge to score generated candidates.",
+    )
+    diversity_rules: str = Field(
+        ...,
+        description="Model id used to meta-prompt the diversity rules for a job.",
+    )
+
+
+__all__ = ["TaskTypeInfo", "BaseModelInfo", "SdgPipelineModels"]
