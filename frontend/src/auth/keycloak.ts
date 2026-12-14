@@ -105,10 +105,12 @@ export async function signOut() {
 
 /** Opens the Keycloak account console. `kc_locale` asks Keycloak to render it
  *  in the app's language (DEF-001); a locale the server has no messages for
- *  falls back to the realm default. */
+ *  falls back to the realm default. With the default auth URL '/auth' the
+ *  adapter returns a relative path, so resolve it against the app's origin
+ *  (DEF-044). */
 export async function manageAccount(locale?: string) {
   await initAuth()
-  const url = new URL(keycloak.createAccountUrl({ redirectUri: window.location.href }))
+  const url = new URL(keycloak.createAccountUrl({ redirectUri: window.location.href }), window.location.origin)
   if (locale) url.searchParams.set('kc_locale', locale)
   window.location.assign(url.toString())
 }
