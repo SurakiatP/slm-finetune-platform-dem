@@ -23,6 +23,21 @@ describe('account console', () => {
     expect(url.searchParams.get('referrer')).toBe('tunelab-web')
     vi.unstubAllGlobals()
   })
+  it('opens the account console when Keycloak is served from a relative path (DEF-044)', async () => {
+    // Deployments use the default VITE_AUTH_URL '/auth', so keycloak-js
+    // returns a path without an origin.
+    client.createAccountUrl.mockReturnValueOnce('/auth/realms/tunelab/account?referrer=tunelab-web')
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, origin: 'https://app.example', href: 'https://app.example/settings', assign })
+    const auth = await import('./keycloak')
+    await auth.manageAccount('th')
+    const url = new URL(assign.mock.calls[0][0] as string)
+    expect(url.origin).toBe('https://app.example')
+    expect(url.pathname).toBe('/auth/realms/tunelab/account')
+    expect(url.searchParams.get('kc_locale')).toBe('th')
+    expect(url.searchParams.get('referrer')).toBe('tunelab-web')
+    vi.unstubAllGlobals()
+  })
 })
 describe('OIDC session boundary', () => {
   it('initializes once with PKCE and does not issue password grants', async () => {
