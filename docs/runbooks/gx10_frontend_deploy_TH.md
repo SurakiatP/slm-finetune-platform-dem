@@ -213,11 +213,29 @@ docker inspect tunelab-main-keycloak-1 \
 
 - ถ้า source เป็น `~/slm-finetune-platform-dem/frontend/docker/keycloak/...` → ข้ามไปข้อ B
 - ถ้ายังเป็น `~/slm-frontend-src/724e550/...` (โฟลเดอร์เก่า) → theme ใหม่จาก repo
-  จะไม่มีวันขึ้น ต้องย้าย Keycloak มาอ่านจาก repo ก่อน ตามหัวข้อ
-  *"Later, optional: move Keycloak + its Postgres onto the repo path"* ใน
-  [`gx10_monorepo_cutover.md`](./gx10_monorepo_cutover.md)
-  (**ทำ `pg_dump` ของ `tunelab_auth` ก่อนเสมอ** ตาม [`backup_restore.md`](./backup_restore.md))
-  คำสั่งในหัวข้อนั้นสร้าง Keycloak ใหม่จาก repo อยู่แล้ว ทำเสร็จแล้วข้ามข้อ B ไปข้อ C ได้เลย
+  จะไม่มีวันขึ้น ต้องย้าย Keycloak มาอ่านจาก repo ก่อน ทำ 2 ขั้นตามลำดับ:
+
+**A1. backup ฐานข้อมูล Keycloak ก่อนเสมอ** — ขั้น A2 สร้าง container Keycloak + Postgres ใหม่
+และ user ทั้งหมดอยู่ในฐานนี้ (`scripts/backup.sh` ไม่ครอบคลุมฐานนี้ ต้องใช้คำสั่งด้านล่าง)
+
+```bash
+DUMP=~/tunelab_auth-$(date +%F-%H%M).dump
+(umask 077; docker exec tunelab-main-postgres-1 \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$DUMP")
+
+# ตรวจไฟล์: ต้องไม่เป็น 0 byte และต้องขึ้น "backup OK" (อ่านได้ครบทั้งไฟล์)
+ls -lh "$DUMP"
+docker exec -i tunelab-main-postgres-1 pg_restore -f /dev/null < "$DUMP" \
+  && echo "backup OK" || echo "backup เสีย - ห้ามทำต่อ"
+```
+
+ถ้าไม่ขึ้น `backup OK` **หยุด อย่าทำ A2** และจดชื่อไฟล์ไว้ใช้ตอน rollback
+(ไฟล์นี้มี password hash ของ user ทุกคน — ห้าม commit หรือส่งต่อ)
+
+**A2. ย้าย Keycloak** ตามคำสั่งในหัวข้อ
+*"Later, optional: move Keycloak + its Postgres onto the repo path"* ใน
+[`gx10_monorepo_cutover.md`](./gx10_monorepo_cutover.md)
+คำสั่งนั้นสร้าง Keycloak ใหม่จาก repo อยู่แล้ว ทำเสร็จแล้วข้ามข้อ B ไปข้อ C ได้เลย
 
 ### B. restart Keycloak ให้โหลด theme ใหม่
 
@@ -267,7 +285,22 @@ docker exec tunelab-main-keycloak-1 /opt/keycloak/bin/kcadm.sh get realms/tunela
 
 - theme: `git checkout <SHA-เดิม> -- frontend/docker/keycloak/themes` แล้ว `docker restart tunelab-main-keycloak-1`
   (เสร็จแล้ว `git checkout dev -- frontend/docker/keycloak/themes` ให้ repo กลับตรงกับ `dev`)
+  **ใช้ได้เฉพาะหลังย้าย mount มาที่ repo แล้ว (ข้อ A)** ถ้า Keycloak ยัง mount จาก `~/slm-frontend-src/` คำสั่งนี้ไม่มีผล
 - realm: ใช้ `kcadm.sh update realms/tunelab -s key=<ค่าเดิม>` ค่าเดิมดูได้จาก `git show <SHA-เดิม>:frontend/docker/keycloak/tunelab-realm.json`
+- ฐานข้อมูล: ใช้เฉพาะเมื่อ user หายหรือข้อมูลพังหลังทำข้อ A **ข้อมูลทุกอย่างจะกลับไปเป็นตอน backup**
+  (user ที่สมัครหรือเปลี่ยนรหัสผ่านหลังจากนั้นจะหาย) ต้องหยุด Keycloak ก่อน restore:
+
+  ```bash
+  DUMP=~/tunelab_auth-<วันที่-เวลา>.dump     # ไฟล์จากข้อ A1
+  docker stop tunelab-main-keycloak-1
+  docker exec -i tunelab-main-postgres-1 sh -c \
+    'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --single-transaction' \
+    < "$DUMP" && echo "restore OK"
+  docker start tunelab-main-keycloak-1
+  ```
+
+  ถ้าไม่ขึ้น `restore OK` ฐานข้อมูลจะยังเป็นแบบก่อนสั่ง restore (`--single-transaction` ยกเลิกให้ทั้งหมด)
+  เสร็จแล้วตรวจตามข้อ D อีกครั้ง
 
 ---
 
