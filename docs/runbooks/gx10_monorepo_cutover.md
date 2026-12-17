@@ -118,7 +118,11 @@ Today Keycloak bind-mounts its realm/theme from `~/slm-frontend-src/724e550`.
 **Do not delete `~/slm-frontend-src/*`** until this step is done, or the
 next Keycloak restart fails. To move it (Keycloak down ~30 s; users and
 sessions survive because they live in the `tunelab-main_auth-postgres`
-volume, and `--import-realm` skips a realm that already exists):
+volume, and `--import-realm` skips a realm that already exists).
+
+**First take and verify a `pg_dump` of `tunelab_auth`**: step A1 in
+[`gx10_frontend_deploy_TH.md`](./gx10_frontend_deploy_TH.md) (`backup_restore.md`
+does not cover this database). Then:
 
 ```bash
 cd ~/slm-finetune-platform-dem/frontend
@@ -127,8 +131,8 @@ docker compose --env-file ~/.tunelab-main-auth.env \
   up -d --no-deps keycloak postgres
 ```
 
-Take a `pg_dump` of `tunelab_auth` first (see `backup_restore.md`). After
-it verifies, the `~/slm-frontend-src/` copies can be archived.
+After Keycloak is verified on the new path, the `~/slm-frontend-src/` copies
+can be archived.
 
 ## Rules after the cutover
 
